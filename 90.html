@@ -1,0 +1,2906 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美股轉勢監察器 — 90天歷史回填 & 趨勢濾網版</title>
+
+  <!-- Google Fonts: Inter, Noto Sans TC, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN with darkMode: 'class' -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans TC', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            terminal: {
+              bg: '#0b0f19',
+              card: '#111827',
+              border: '#1f2937',
+              inset: '#080c14',
+            },
+            daylight: {
+              bg: '#f8fafc',
+              card: '#ffffff',
+              border: '#e2e8f0',
+              inset: '#f1f5f9',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Initial Theme Flash Prevention -->
+  <script>
+    (function () {
+      try {
+        const saved = localStorage.getItem('usm_theme');
+        if (saved === 'light') {
+          document.documentElement.classList.remove('dark');
+        } else {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <style>
+    /* Smooth scrolling and subtle custom scrollbar */
+    html { scroll-behavior: smooth; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* Remove default number input spinners for cleaner financial inputs */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] { -moz-appearance: textfield; }
+
+    /* SVG Gauge transitions */
+    #gauge-arc-fill {
+      transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.35s ease;
+    }
+    #gauge-needle-group {
+      transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: 140px 140px;
+    }
+
+    /* Toast slide-in animation */
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateX(20px) scale(0.96); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    .toast-enter { animation: toastIn 0.25s ease-out forwards; }
+  </style>
+</head>
+
+<body class="bg-[#f8fafc] dark:bg-[#0b0f19] text-slate-900 dark:text-slate-100 font-sans antialiased transition-colors duration-200 min-h-screen selection:bg-sky-500/30">
+
+  <!-- =====================================================================
+       TOAST NOTIFICATION CONTAINER (Top-Right)
+       ===================================================================== -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[90] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- =====================================================================
+       GLOBAL FLOATING ? TOOLTIP POPOVER
+       ===================================================================== -->
+  <div id="global-tooltip" role="tooltip"
+       class="fixed z-[85] hidden w-[340px] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#e2e8f0] dark:border-[#1f2937] bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md shadow-2xl p-4 text-xs leading-relaxed pointer-events-none transition-opacity duration-150">
+    <div class="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#e2e8f0] dark:border-[#1f2937]">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 font-bold text-[11px]">?</span>
+        <h4 id="tt-title" class="font-bold text-sm text-slate-900 dark:text-slate-100"></h4>
+      </div>
+      <span id="tt-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"></span>
+    </div>
+    <div class="space-y-2.5">
+      <div>
+        <div class="font-semibold text-slate-700 dark:text-slate-300 mb-0.5">1. 白話解說（這是什麼？）</div>
+        <p id="tt-plain" class="text-slate-600 dark:text-slate-400"></p>
+      </div>
+      <div class="grid grid-cols-1 gap-2">
+        <div class="rounded-xl p-2 bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937]">
+          <div class="font-semibold text-rose-700 dark:text-rose-400 mb-0.5">2. ▲ 數值高時</div>
+          <p id="tt-high" class="text-slate-600 dark:text-slate-400"></p>
+        </div>
+        <div class="rounded-xl p-2 bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937]">
+          <div class="font-semibold text-sky-700 dark:text-sky-400 mb-0.5">3. ▼ 數值低時</div>
+          <p id="tt-low" class="text-slate-600 dark:text-slate-400"></p>
+        </div>
+      </div>
+      <div id="tt-current-box" class="rounded-xl p-2.5 border transition-colors">
+        <div class="font-bold mb-0.5 flex items-center justify-between">
+          <span>4. 現時數字代表</span>
+          <span id="tt-current-val" class="font-mono tabular-nums text-[11px] font-bold"></span>
+        </div>
+        <p id="tt-current-msg" class="font-medium"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       CUSTOM CONFIRMATION MODAL (No native alert/confirm)
+       ===================================================================== -->
+  <div id="confirm-modal" class="fixed inset-0 z-[95] hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] shadow-2xl p-6 transition-colors">
+      <div class="flex items-start gap-3">
+        <div class="flex-shrink-0 w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+          </svg>
+        </div>
+        <div class="flex-1">
+          <h3 id="modal-title" class="text-base font-bold text-slate-900 dark:text-slate-100">確認操作</h3>
+          <p id="modal-desc" class="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="mt-6 flex items-center justify-end gap-2.5">
+        <button id="modal-cancel-btn" type="button"
+                class="px-4 py-2 rounded-xl text-sm font-semibold border border-[#e2e8f0] dark:border-[#1f2937] bg-[#f1f5f9] dark:bg-[#080c14] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
+          取消
+        </button>
+        <button id="modal-confirm-btn" type="button"
+                class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors">
+          確認執行
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       TOP NAVIGATION BAR & API KEY BAR
+       ===================================================================== -->
+  <header class="sticky top-0 z-40 border-b border-[#e2e8f0] dark:border-[#1f2937] bg-white/90 dark:bg-[#0b0f19]/90 backdrop-blur-md transition-colors">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+      <!-- Row 1: Title & Action Buttons -->
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20 flex-shrink-0">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                美股轉勢監察器
+              </h1>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
+                90天歷史回填 & 趨勢濾網版
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              100% 全 API 驅動宏觀流動性與去槓桿風險監察系統
+            </p>
+          </div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Cache Status Pill -->
+          <div id="cache-status-pill"
+               class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-cyan-50 dark:bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30 font-mono tabular-nums">
+            <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+            <span id="cache-status-text">快取生效中</span>
+          </div>
+
+          <!-- Reset Override Button (Hidden by default) -->
+          <button id="btn-reset-override" type="button"
+                  class="hidden items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-200 dark:hover:bg-amber-500/30 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
+            </svg>
+            <span>重置覆寫</span>
+          </button>
+
+          <!-- Force Refresh API Button -->
+          <button id="btn-force-refresh" type="button"
+                  class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-700 disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed text-white shadow-sm transition-colors font-mono tabular-nums">
+            <svg id="refresh-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/>
+            </svg>
+            <span id="refresh-btn-text">強制刷新 API</span>
+          </button>
+
+          <!-- Dark / Light Mode Toggle -->
+          <button id="btn-theme-toggle" type="button" aria-label="切換深色或淺色模式"
+                  class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#e2e8f0] dark:border-[#1f2937] bg-[#f1f5f9] dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
+            <!-- Sun Icon (shown in dark mode to switch to light) -->
+            <svg id="icon-sun" class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/>
+            </svg>
+            <!-- Moon Icon (shown in light mode to switch to dark) -->
+            <svg id="icon-moon" class="w-4 h-4 block dark:hidden text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/>
+            </svg>
+            <span class="hidden sm:inline" id="theme-toggle-label">淺色模式</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Row 2: Twelve Data API Key Bar -->
+      <div class="mt-3 pt-3 border-t border-[#e2e8f0] dark:border-[#1f2937] flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 flex-shrink-0">
+          <svg class="w-4 h-4 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/>
+          </svg>
+          <span>Twelve Data API Key</span>
+        </div>
+        <div class="relative flex-1 max-w-md">
+          <input id="input-td-key" type="password" autocomplete="off" spellcheck="false"
+                 placeholder="請輸入你的 Twelve Data API Key"
+                 class="w-full pl-3 pr-10 py-1.5 rounded-xl text-xs font-mono bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-colors" />
+          <button id="btn-toggle-key-vis" type="button" aria-label="顯示或隱藏 API Key"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors">
+            <svg id="eye-open" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+            <svg id="eye-closed" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"/>
+            </svg>
+          </button>
+        </div>
+        <div class="text-[11px] text-slate-500 dark:text-slate-400">
+          免 Key 來源（TGA / ON RRP / DefiLlama / CoinGecko）會自動抓取；免費申請 Key：
+          <a href="https://twelvedata.com/pricing" target="_blank" rel="noopener noreferrer" class="text-sky-600 dark:text-sky-400 hover:underline font-medium">twelvedata.com</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       MAIN CONTENT WRAPPER
+       ===================================================================== -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- -------------------------------------------------------------------
+         SECTION 0: 5 API LIVE STATUS CAPSULES
+         ------------------------------------------------------------------- -->
+    <section class="rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] p-4 shadow-sm transition-colors">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-bold text-slate-800 dark:text-slate-200">5 組公開 API 即時連線狀態</h2>
+          <button type="button" data-tooltip="sec_api"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+        <div class="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          最後更新：<span id="last-updated-time">--</span>
+        </div>
+      </div>
+      <div id="api-capsules-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <!-- Rendered dynamically by JS -->
+      </div>
+    </section>
+
+    <!-- -------------------------------------------------------------------
+         SECTION 1: COMPOSITE RISK GAUGE & SUMMARY ENGINE
+         ------------------------------------------------------------------- -->
+    <section class="rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] p-5 sm:p-6 shadow-sm transition-colors">
+      <div class="flex items-center justify-between gap-2 mb-4">
+        <div class="flex items-center gap-2">
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">綜合風險儀表盤與市況判定</h2>
+          <button type="button" data-tooltip="sec_gauge"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+        <span id="sim-active-badge" class="hidden px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-500/40">
+          情境模擬／手動覆寫中
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <!-- Left: SVG Semicircle Gauge & Score -->
+        <div class="lg:col-span-5 flex flex-col items-center justify-center rounded-2xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-5 transition-colors">
+          <div class="relative w-full max-w-[280px]">
+            <svg id="risk-gauge-svg" viewBox="0 0 280 165" class="w-full h-auto overflow-visible">
+              <!-- Background track arc (180 deg, r=105, center=140,140) -->
+              <path id="gauge-arc-bg" d="M 35 140 A 105 105 0 0 1 245 140"
+                    fill="none" stroke-width="18" stroke-linecap="round" />
+              <!-- Zone reference ticks at 45 and 70 -->
+              <!-- Active progress arc -->
+              <path id="gauge-arc-fill" d="M 35 140 A 105 105 0 0 1 245 140"
+                    fill="none" stroke-width="18" stroke-linecap="round"
+                    stroke-dasharray="329.87" stroke-dashoffset="329.87" />
+              <!-- Scale Labels -->
+              <text x="24" y="158" class="gauge-label text-[11px] font-mono" text-anchor="middle">0</text>
+              <text x="122" y="22" class="gauge-label text-[11px] font-mono" text-anchor="middle">45</text>
+              <text x="206" y="45" class="gauge-label text-[11px] font-mono" text-anchor="middle">70</text>
+              <text x="256" y="158" class="gauge-label text-[11px] font-mono" text-anchor="middle">100</text>
+
+              <!-- Needle Group (rotates -90deg to +90deg around 140,140) -->
+              <g id="gauge-needle-group" style="transform: rotate(-90deg);">
+                <line id="gauge-needle-line" x1="140" y1="140" x2="140" y2="48" stroke-width="3.5" stroke-linecap="round" />
+                <circle id="gauge-needle-pivot" cx="140" cy="140" r="7" />
+                <circle cx="140" cy="140" r="3" fill="#ffffff" />
+              </g>
+            </svg>
+          </div>
+
+          <!-- Big Score Display -->
+          <div class="text-center -mt-2">
+            <div class="flex items-baseline justify-center gap-1.5">
+              <span id="composite-score-val" class="text-5xl font-extrabold font-mono tabular-nums tracking-tight">--</span>
+              <span class="text-sm font-mono text-slate-500 dark:text-slate-400">/ 100</span>
+            </div>
+            <!-- 7D Delta & Trend Direction -->
+            <div class="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+              <span id="score-7d-badge" class="px-2.5 py-1 rounded-full text-xs font-mono tabular-nums font-semibold border">
+                近7日 --
+              </span>
+              <span id="trend-dir-badge" class="px-2.5 py-1 rounded-full text-xs font-bold border">
+                判讀中...
+              </span>
+            </div>
+          </div>
+
+          <!-- Traffic Light Counts -->
+          <div class="mt-4 w-full grid grid-cols-3 gap-2 pt-3 border-t border-[#e2e8f0] dark:border-[#1f2937]">
+            <div class="rounded-xl p-2 text-center bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25">
+              <div class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">綠燈安全</div>
+              <div id="count-green" class="text-lg font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">0</div>
+            </div>
+            <div class="rounded-xl p-2 text-center bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25">
+              <div class="text-[11px] font-semibold text-amber-800 dark:text-amber-400">黃燈警戒</div>
+              <div id="count-yellow" class="text-lg font-extrabold font-mono tabular-nums text-amber-800 dark:text-amber-300">0</div>
+            </div>
+            <div class="rounded-xl p-2 text-center bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25">
+              <div class="text-[11px] font-semibold text-rose-700 dark:text-rose-400">紅燈危險</div>
+              <div id="count-red" class="text-lg font-extrabold font-mono tabular-nums text-rose-700 dark:text-rose-300">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Regime Badge, Plain-Language Feeling, 4-Tier Bar, Direction-Aware Strategy, Triggered Pills -->
+        <div class="lg:col-span-7 space-y-4">
+          <!-- Market Regime Header -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div id="regime-badge" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold border">
+              <span id="regime-dot" class="w-2.5 h-2.5 rounded-full"></span>
+              <span id="regime-text">計算中...</span>
+            </div>
+            <div class="text-xs text-slate-500 dark:text-slate-400 font-mono">
+              綠 &lt;45 ｜ 黃 45–69 ｜ 紅 ≥70
+            </div>
+          </div>
+
+          <!-- Plain-Language Danger Feeling Box + 4-Tier Scale Bar -->
+          <div class="rounded-2xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-4 space-y-3 transition-colors">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700 dark:text-slate-300">白話危險體感評估</span>
+              <span id="tier-label-badge" class="text-xs font-bold font-mono px-2 py-0.5 rounded-lg"></span>
+            </div>
+            <p id="plain-feeling-text" class="text-sm font-medium text-slate-800 dark:text-slate-200 leading-relaxed"></p>
+
+            <!-- 4-Tier Scale Bar -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+              <div id="tier-seg-0" class="rounded-xl p-2 text-center border transition-all">
+                <div class="text-[11px] font-mono font-bold">&lt; 45</div>
+                <div class="text-[11px] font-semibold">安全寬鬆</div>
+              </div>
+              <div id="tier-seg-1" class="rounded-xl p-2 text-center border transition-all">
+                <div class="text-[11px] font-mono font-bold">45 – 59</div>
+                <div class="text-[11px] font-semibold">震盪未危險</div>
+              </div>
+              <div id="tier-seg-2" class="rounded-xl p-2 text-center border transition-all">
+                <div class="text-[11px] font-mono font-bold">60 – 69</div>
+                <div class="text-[11px] font-semibold">危險前哨</div>
+              </div>
+              <div id="tier-seg-3" class="rounded-xl p-2 text-center border transition-all">
+                <div class="text-[11px] font-mono font-bold">≥ 70</div>
+                <div class="text-[11px] font-semibold">真正危險</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Direction-Aware Dynamic Strategy Box -->
+          <div id="strategy-box" class="rounded-2xl border p-4 transition-colors">
+            <div class="flex items-center gap-2 mb-1.5">
+              <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"/>
+              </svg>
+              <span class="text-xs font-extrabold uppercase tracking-wider">方向感知動態操作策略</span>
+            </div>
+            <p id="strategy-text" class="text-sm font-medium leading-relaxed"></p>
+          </div>
+
+          <!-- Active Red & Yellow Indicator Tags -->
+          <div class="rounded-2xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-3.5 transition-colors">
+            <div class="text-xs font-bold text-slate-600 dark:text-slate-400 mb-2">目前亮起警戒／危險燈號的指標</div>
+            <div id="active-alerts-tags" class="flex flex-wrap gap-2">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- -------------------------------------------------------------------
+         SECTION 2: 90-DAY HISTORICAL TREND CHART
+         ------------------------------------------------------------------- -->
+    <section class="rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] p-5 sm:p-6 shadow-sm transition-colors">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2">
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">90 天歷史趨勢監察圖</h2>
+          <button type="button" data-tooltip="sec_chart"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Indicator Selector -->
+          <select id="chart-metric-select"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500/50 transition-colors">
+            <option value="composite">綜合壓力指數 (0–100分)</option>
+            <option value="tltVol">TLT 20日年化波動率 (%)</option>
+            <option value="hygIef">HYG/IEF 20日變動 (%)</option>
+            <option value="stablecoin">全球穩定幣總市值 (億美元)</option>
+            <option value="usdjpy">USD/JPY 匯率</option>
+            <option value="iefDev">IEF 20日均線乖離 (%)</option>
+            <option value="onrrp">隔夜逆回購 ON RRP (億美元)</option>
+            <option value="tga">財政部一般帳戶 TGA (億美元)</option>
+            <option value="btc">BTC 現價 (USD)</option>
+          </select>
+
+          <!-- Range Switcher 30D / 60D / 90D -->
+          <div class="inline-flex rounded-xl p-1 bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937]">
+            <button type="button" data-range="30" class="chart-range-btn px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors">30D</button>
+            <button type="button" data-range="60" class="chart-range-btn px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors">60D</button>
+            <button type="button" data-range="90" class="chart-range-btn px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors">90D</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Box Chart Summary Bar -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <div class="rounded-xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-3">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">最新數值</div>
+          <div id="chart-stat-latest" class="mt-1 text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">--</div>
+        </div>
+        <div class="rounded-xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-3">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">區間最高</div>
+          <div id="chart-stat-high" class="mt-1 text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">--</div>
+        </div>
+        <div class="rounded-xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-3">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">區間最低</div>
+          <div id="chart-stat-low" class="mt-1 text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">--</div>
+        </div>
+        <div class="rounded-xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-3">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">近 7 日變化</div>
+          <div id="chart-stat-7d" class="mt-1 text-lg font-extrabold font-mono tabular-nums">--</div>
+        </div>
+      </div>
+
+      <!-- Responsive Chart Container -->
+      <div class="relative w-full h-[290px] sm:h-[340px]">
+        <canvas id="history-chart"></canvas>
+      </div>
+    </section>
+
+    <!-- -------------------------------------------------------------------
+         SECTION 3: 8 CORE INDICATOR CARDS (BLOCK 1 & BLOCK 2)
+         ------------------------------------------------------------------- -->
+    <!-- Block 1: Leading Warning Indicators (70 pts) -->
+    <section class="space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-6 rounded-full bg-rose-500"></span>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">區塊 1：四大領先預警指標</h2>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">總權重 70 分</span>
+          <button type="button" data-tooltip="sec_block1"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+        <span class="text-xs text-slate-500 dark:text-slate-400">可直接修改下方數字進行即時壓力測試</span>
+      </div>
+      <div id="cards-block-1" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+    <!-- Block 2: USD Liquidity Reservoirs & Pricing (30 pts + Aux) -->
+    <section class="space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-6 rounded-full bg-sky-500"></span>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">區塊 2：美元流動性水庫與市場定價</h2>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-sky-100 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">總權重 30 分＋輔助</span>
+          <button type="button" data-tooltip="sec_block2"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+      </div>
+      <div id="cards-block-2" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+    <!-- -------------------------------------------------------------------
+         SECTION 4: 3-STAGE DCA TRIGGER TRACKER + TREND FILTER
+         ------------------------------------------------------------------- -->
+    <section class="rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] p-5 sm:p-6 shadow-sm space-y-5 transition-colors">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">三階段分批建倉檢核表（DCA Trigger Tracker）＋ 趨勢濾網</h2>
+          <button type="button" data-tooltip="sec_dca"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+      </div>
+
+      <!-- 1-Click Scenario Comparison Bar -->
+      <div class="rounded-2xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-3.5">
+        <div class="text-xs font-bold text-slate-600 dark:text-slate-400 mb-2.5 flex items-center gap-1.5">
+          <span>一鍵情境對比測試列（體驗「同分不同方向」的趨勢濾網攔截效果）：</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-sim="worsening"
+                  class="sim-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 transition-colors">
+            模擬：惡化途中 (55分▲)
+          </button>
+          <button type="button" data-sim="receding"
+                  class="sim-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors">
+            模擬：見頂回落 (55分▼)
+          </button>
+          <button type="button" data-sim="extreme"
+                  class="sim-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-rose-900 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-colors">
+            模擬：極端插針 (84.5分)
+          </button>
+          <button type="button" data-sim="restore"
+                  class="sim-btn px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+            恢復即時數據
+          </button>
+        </div>
+      </div>
+
+      <!-- Trend Filter Determination Panel -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+        <div class="rounded-2xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-4">
+          <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">今日分數 vs 近 30 日最高</div>
+          <div class="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">
+            <span id="tf-today-vs-high" class="text-xl font-extrabold text-slate-900 dark:text-white">-- / --</span>
+          </div>
+          <div id="tf-pullback-text" class="mt-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">自高點回落 -- 分</div>
+        </div>
+
+        <div class="rounded-2xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-4">
+          <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">7 日趨勢方向（今日 − 7日前）</div>
+          <div id="tf-7d-val" class="mt-1.5 text-xl font-extrabold font-mono tabular-nums">--</div>
+          <div id="tf-7d-desc" class="mt-1 text-xs text-slate-600 dark:text-slate-400">--</div>
+        </div>
+
+        <div id="tf-lock-banner" class="rounded-2xl border p-4 flex flex-col justify-center transition-colors">
+          <div id="tf-lock-title" class="text-sm font-extrabold">--</div>
+          <p id="tf-lock-desc" class="mt-1 text-xs leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- 3-Stage Checklist Cards -->
+      <div id="dca-stages-grid" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Rendered dynamically by JS -->
+      </div>
+    </section>
+
+    <!-- -------------------------------------------------------------------
+         SECTION 5: DECISION LOG (FULL WIDTH)
+         ------------------------------------------------------------------- -->
+    <section class="rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] p-5 sm:p-6 shadow-sm space-y-4 transition-colors">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">操作日誌快照（Decision Log）</h2>
+          <button type="button" data-tooltip="sec_log"
+                  class="tt-trigger w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[11px] font-bold flex items-center justify-center transition-colors">?</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-export-csv" type="button"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-[#e2e8f0] dark:border-[#1f2937] bg-[#f1f5f9] dark:bg-[#080c14] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+            </svg>
+            匯出 CSV (UTF-8)
+          </button>
+          <button id="btn-clear-logs" type="button"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/>
+            </svg>
+            清空日誌
+          </button>
+        </div>
+      </div>
+
+      <!-- Add Snapshot Form -->
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <input id="input-log-note" type="text" maxlength="200"
+               placeholder="輸入你的個人操作備忘（例如：濾網仍鎖定，維持現金部位觀望...）"
+               class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 transition-colors" />
+        <button id="btn-save-snapshot" type="button"
+                class="px-5 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors flex-shrink-0">
+          儲存今日操作快照
+        </button>
+      </div>
+
+      <!-- Logs Table -->
+      <div class="overflow-x-auto rounded-xl border border-[#e2e8f0] dark:border-[#1f2937]">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-[#f1f5f9] dark:bg-[#080c14] text-slate-600 dark:text-slate-400 border-b border-[#e2e8f0] dark:border-[#1f2937]">
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">紀錄時間</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">總分</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">TLT波動</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">HYG/IEF</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">穩定幣</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">USD/JPY</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">IEF乖離</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">ON RRP</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">TGA</th>
+              <th class="py-2.5 px-3 font-bold whitespace-nowrap">BTC</th>
+              <th class="py-2.5 px-3 font-bold min-w-[180px]">操作備忘</th>
+              <th class="py-2.5 px-3 font-bold text-right whitespace-nowrap">操作</th>
+            </tr>
+          </thead>
+          <tbody id="logs-table-body" class="divide-y divide-[#e2e8f0] dark:divide-[#1f2937]">
+            <!-- Rendered dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="pb-6 text-center text-xs text-slate-500 dark:text-slate-500">
+      美股轉勢監察器 — 90天歷史回填 & 趨勢濾網版 ｜ 純前端 API 驅動監察系統 Demo（數據僅供研究參考，不構成任何投資建議）
+    </footer>
+  </main>
+
+  <!-- =====================================================================
+       APPLICATION JAVASCRIPT
+       ===================================================================== -->
+  <script>
+    'use strict';
+
+    /* =====================================================================
+       1. CONSTANTS, STORAGE KEYS & INDICATOR METADATA
+       ===================================================================== */
+    const STORAGE_KEYS = {
+      THEME: 'usm_theme',
+      TD_KEY: 'usm_twelvedata_key',
+      CACHE: 'usm_api_cache_v2',
+      LOGS: 'usm_decision_logs_v1',
+    };
+
+    const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+    const COOLDOWN_SECONDS = 15;
+    const API_TIMEOUT_MS = 12000;
+
+    const INDICATOR_META = [
+      {
+        key: 'tltVol',
+        block: 1,
+        name: 'TLT 20日年化波動率',
+        sub: 'MOVE 債市波動代理',
+        weight: 20,
+        unit: '%',
+        decimals: 2,
+        step: 0.1,
+        apiGroup: 'twelvedata',
+        thresholds: '綠 <14.0% ｜ 黃 14.0–18.0% ｜ 紅 >18.0%',
+        linkText: 'TradingView TLT',
+        linkUrl: 'https://www.tradingview.com/symbols/NASDAQ-TLT/',
+      },
+      {
+        key: 'hygIef',
+        block: 1,
+        name: 'HYG/IEF 20日變動%',
+        sub: '高收益債信用息差代理',
+        weight: 20,
+        unit: '%',
+        decimals: 2,
+        step: 0.1,
+        apiGroup: 'twelvedata',
+        thresholds: '綠 >-0.5% ｜ 黃 -0.5% 至 -2.0% ｜ 紅 <-2.0%',
+        linkText: 'TradingView HYG/IEF',
+        linkUrl: 'https://www.tradingview.com/chart/?symbol=AMEX%3AHYG%2FNASDAQ%3AIEF',
+      },
+      {
+        key: 'stablecoin',
+        block: 1,
+        name: '全球穩定幣總市值',
+        sub: '加密與風險資產場外活水',
+        weight: 15,
+        unit: '億',
+        decimals: 1,
+        step: 10,
+        apiGroup: 'defillama',
+        thresholds: '綠 >2,900億 ｜ 黃 2,750–2,900億 ｜ 紅 <2,750億',
+        linkText: 'DefiLlama Stablecoins',
+        linkUrl: 'https://defillama.com/stablecoins',
+      },
+      {
+        key: 'usdjpy',
+        block: 1,
+        name: 'USD/JPY 匯率',
+        sub: '日圓套息交易開關',
+        weight: 15,
+        unit: '',
+        decimals: 2,
+        step: 0.1,
+        hasSecondary: true,
+        secondaryKey: 'usdjpy5d',
+        apiGroup: 'twelvedata',
+        thresholds: '綠 154–158且5日>-3% ｜ 黃 >158或153.5–154 ｜ 紅 <153.5或5日≤-3%',
+        linkText: 'TradingView USDJPY',
+        linkUrl: 'https://www.tradingview.com/symbols/USDJPY/',
+      },
+      {
+        key: 'iefDev',
+        block: 2,
+        name: 'IEF 20日均線乖離%',
+        sub: '10年期美債殖利率代理',
+        weight: 15,
+        unit: '%',
+        decimals: 2,
+        step: 0.1,
+        apiGroup: 'twelvedata',
+        thresholds: '綠 >-0.5% ｜ 黃 -0.5% 至 -1.5% ｜ 紅 <-1.5%',
+        linkText: 'TradingView IEF',
+        linkUrl: 'https://www.tradingview.com/symbols/NASDAQ-IEF/',
+      },
+      {
+        key: 'onrrp',
+        block: 2,
+        name: '隔夜逆回購 ON RRP',
+        sub: '聯準會流動性緩衝墊',
+        weight: 8,
+        unit: '億',
+        decimals: 1,
+        step: 10,
+        apiGroup: 'nyfed',
+        thresholds: '綠 >1,000億 ｜ 黃 100–1,000億 ｜ 紅 <100億',
+        linkText: 'NY Fed ON RRP',
+        linkUrl: 'https://www.newyorkfed.org/markets/desk-operations/reverse-repo',
+      },
+      {
+        key: 'tga',
+        block: 2,
+        name: '財政部一般帳戶 TGA',
+        sub: '美國財政部抽水／放水池',
+        weight: 7,
+        unit: '億',
+        decimals: 1,
+        step: 50,
+        apiGroup: 'treasury',
+        thresholds: '綠 <7,500億 ｜ 黃 7,500–9,500億 ｜ 紅 >9,500億',
+        linkText: 'US Treasury DTS',
+        linkUrl: 'https://fiscaldata.treasury.gov/datasets/daily-treasury-statement/operating-cash-balance',
+      },
+      {
+        key: 'btc',
+        block: 2,
+        name: 'BTC 現價 (USD)',
+        sub: '機構風險胃納溫度計',
+        weight: 0,
+        unit: '$',
+        decimals: 0,
+        step: 500,
+        apiGroup: 'coingecko',
+        thresholds: '綠 >$68,000 ｜ 黃 $58,000–$68,000 ｜ 紅 <$58,000',
+        linkText: 'CoinGecko Bitcoin',
+        linkUrl: 'https://www.coingecko.com/en/coins/bitcoin',
+      }
+    ];
+
+    const API_CAPSULES = [
+      { id: 'twelvedata', label: 'Twelve Data (4點)' },
+      { id: 'treasury',   label: '美國財政部 TGA' },
+      { id: 'nyfed',      label: '紐約聯儲 ON RRP' },
+      { id: 'defillama',  label: 'DefiLlama 穩定幣' },
+      { id: 'coingecko',  label: 'CoinGecko BTC' },
+    ];
+
+    /* =====================================================================
+       2. GLOBAL APPLICATION STATE
+       ===================================================================== */
+    const state = {
+      dates: [], // 90 calendar dates YYYY-MM-DD
+      history: {
+        tltVol: [],
+        hygIef: [],
+        stablecoin: [],
+        usdjpy: [],
+        usdjpy5d: [],
+        iefDev: [],
+        onrrp: [],
+        tga: [],
+        btc: [],
+        composite: [],
+      },
+      // Live baseline values (from API/cache/fallback)
+      baseCurrent: {},
+      // Active displayed values (may include manual edits or simulation)
+      current: {},
+      // Source status per API group: 'loading' | 'live' | 'cache' | 'degraded'
+      apiStatus: {
+        twelvedata: 'loading',
+        treasury: 'loading',
+        nyfed: 'loading',
+        defillama: 'loading',
+        coingecko: 'loading',
+      },
+      // Per-indicator manual override flags
+      manualOverrides: {},
+      // Simulation state: null | { type, score7dAgo, high30d }
+      simulation: null,
+      lastUpdated: null,
+      cacheExpiresAt: null,
+      cooldownRemaining: 0,
+      cooldownTimer: null,
+      chartRange: 90,
+      chartMetric: 'composite',
+      chartInstance: null,
+      logs: [],
+      modalConfirmCallback: null,
+    };
+
+    /* =====================================================================
+       3. UTILITY FUNCTIONS (Dates, Formatting, Toast, Modal)
+       ===================================================================== */
+    function formatDateYYYYMMDD(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function buildLast90CalendarDates() {
+      const arr = [];
+      const now = new Date();
+      for (let i = 89; i >= 0; i--) {
+        const dt = new Date(now);
+        dt.setDate(now.getDate() - i);
+        arr.push(formatDateYYYYMMDD(dt));
+      }
+      return arr;
+    }
+
+    function getDateDaysAgo(days) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - days);
+      return formatDateYYYYMMDD(dt);
+    }
+
+    function formatNumber(val, decimals = 2) {
+      if (val === null || val === undefined || Number.isNaN(val)) return '--';
+      return Number(val).toLocaleString('en-US', {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      });
+    }
+
+    function formatMetricValue(key, val) {
+      if (val === null || val === undefined || Number.isNaN(val)) return '--';
+      if (key === 'composite') return `${Number(val).toFixed(1)} 分`;
+      const meta = INDICATOR_META.find(m => m.key === key);
+      if (!meta) return Number(val).toFixed(2);
+      if (meta.unit === '$') return `$${formatNumber(val, 0)}`;
+      if (meta.unit === '%') return `${val > 0 && (key === 'hygIef' || key === 'iefDev') ? '+' : ''}${formatNumber(val, meta.decimals)}%`;
+      if (meta.unit === '億') return `${formatNumber(val, meta.decimals)} 億`;
+      return formatNumber(val, meta.decimals);
+    }
+
+    function showToast(message, type = 'info', duration = 4200) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        info:    'bg-white dark:bg-[#111827] border-sky-300 dark:border-sky-500/40 text-slate-800 dark:text-slate-100',
+        success: 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200',
+        warning: 'bg-amber-50 dark:bg-amber-950/90 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200',
+        error:   'bg-rose-50 dark:bg-rose-950/90 border-rose-300 dark:border-rose-500/40 text-rose-900 dark:text-rose-200',
+      };
+      const dotColors = {
+        info: 'bg-sky-500',
+        success: 'bg-emerald-500',
+        warning: 'bg-amber-500',
+        error: 'bg-rose-500',
+      };
+      el.className = `toast-enter pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-lg backdrop-blur-md text-xs font-medium leading-relaxed ${styles[type] || styles.info}`;
+      el.innerHTML = `
+        <span class="w-2 h-2 mt-1.5 rounded-full flex-shrink-0 ${dotColors[type] || dotColors.info}"></span>
+        <div class="flex-1">${message}</div>
+        <button type="button" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 ml-1" aria-label="關閉">✕</button>
+      `;
+      el.querySelector('button').addEventListener('click', () => el.remove());
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, duration);
+    }
+
+    function openConfirmModal(title, desc, onConfirm) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-desc').textContent = desc;
+      state.modalConfirmCallback = onConfirm;
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      state.modalConfirmCallback = null;
+    }
+
+    async function fetchWithTimeout(url, timeoutMs = API_TIMEOUT_MS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    /* =====================================================================
+       4. SCORING ENGINE (Exact Specifications)
+       ===================================================================== */
+    function evaluateIndicator(key, vals) {
+      const v = Number(vals[key]);
+      switch (key) {
+        case 'tltVol': {
+          // Green < 14.0 | Yellow 14.0–18.0 | Red > 18.0 (Weight 20)
+          const level = v > 18.0 ? 'red' : v >= 14.0 ? 'yellow' : 'green';
+          const score = level === 'red' ? 20 : level === 'yellow' ? 10 : 0;
+          return { level, score, max: 20 };
+        }
+        case 'hygIef': {
+          // Green > -0.5 | Yellow -0.5 to -2.0 | Red < -2.0 (Weight 20)
+          const level = v < -2.0 ? 'red' : v <= -0.5 ? 'yellow' : 'green';
+          const score = level === 'red' ? 20 : level === 'yellow' ? 10 : 0;
+          return { level, score, max: 20 };
+        }
+        case 'stablecoin': {
+          // Green > 2900 | Yellow 2750–2900 | Red < 2750 (Weight 15)
+          const level = v < 2750 ? 'red' : v <= 2900 ? 'yellow' : 'green';
+          const score = level === 'red' ? 15 : level === 'yellow' ? 7.5 : 0;
+          return { level, score, max: 15 };
+        }
+        case 'usdjpy': {
+          // Green: 154.0–158.0 & 5d > -3.0%
+          // Red: < 153.5 or 5d <= -3.0%
+          // Yellow: > 158.0 or 153.5–154.0 (with 5d > -3.0%)
+          const chg5d = Number(vals.usdjpy5d ?? 0);
+          let level = 'yellow';
+          if (v < 153.5 || chg5d <= -3.0) {
+            level = 'red';
+          } else if (v >= 154.0 && v <= 158.0 && chg5d > -3.0) {
+            level = 'green';
+          } else {
+            level = 'yellow';
+          }
+          const score = level === 'red' ? 15 : level === 'yellow' ? 7.5 : 0;
+          return { level, score, max: 15 };
+        }
+        case 'iefDev': {
+          // Green > -0.5 | Yellow -0.5 to -1.5 | Red < -1.5 (Weight 15)
+          const level = v < -1.5 ? 'red' : v <= -0.5 ? 'yellow' : 'green';
+          const score = level === 'red' ? 15 : level === 'yellow' ? 7.5 : 0;
+          return { level, score, max: 15 };
+        }
+        case 'onrrp': {
+          // Green > 1000 | Yellow 100–1000 | Red < 100 (Weight 8)
+          const level = v < 100 ? 'red' : v <= 1000 ? 'yellow' : 'green';
+          const score = level === 'red' ? 8 : level === 'yellow' ? 4 : 0;
+          return { level, score, max: 8 };
+        }
+        case 'tga': {
+          // Green < 7500 | Yellow 7500–9500 | Red > 9500 (Weight 7)
+          const level = v > 9500 ? 'red' : v >= 7500 ? 'yellow' : 'green';
+          const score = level === 'red' ? 7 : level === 'yellow' ? 3.5 : 0;
+          return { level, score, max: 7 };
+        }
+        case 'btc': {
+          // Green > 68000 | Yellow 58000–68000 | Red < 58000 (Weight 0)
+          const level = v < 58000 ? 'red' : v <= 68000 ? 'yellow' : 'green';
+          return { level, score: 0, max: 0 };
+        }
+        default:
+          return { level: 'green', score: 0, max: 0 };
+      }
+    }
+
+    function computeCompositeFromSnapshot(vals) {
+      let total = 0;
+      const details = {};
+      let greenCount = 0, yellowCount = 0, redCount = 0;
+
+      for (const meta of INDICATOR_META) {
+        const res = evaluateIndicator(meta.key, vals);
+        details[meta.key] = res;
+        total += res.score;
+        if (res.level === 'green') greenCount++;
+        else if (res.level === 'yellow') yellowCount++;
+        else redCount++;
+      }
+      total = Math.round(total * 10) / 10;
+      return { total, details, greenCount, yellowCount, redCount };
+    }
+
+    /* =====================================================================
+       5. FORWARD-FILL ENGINE & DETERMINISTIC FALLBACK GENERATORS
+       ===================================================================== */
+    function alignAndForwardFill(dateMap, timeline) {
+      // Find sorted keys from dateMap to locate last value before timeline[0]
+      const sortedDates = Object.keys(dateMap).sort();
+      let lastKnown = null;
+
+      for (const d of sortedDates) {
+        if (d <= timeline[0]) {
+          lastKnown = dateMap[d];
+        } else {
+          break;
+        }
+      }
+
+      const result = [];
+      for (const d of timeline) {
+        if (dateMap[d] !== undefined && dateMap[d] !== null && !Number.isNaN(dateMap[d])) {
+          lastKnown = dateMap[d];
+        }
+        result.push(lastKnown);
+      }
+
+      // Back-fill leading nulls if API series started slightly after timeline[0]
+      const firstValid = result.find(v => v !== null && !Number.isNaN(v));
+      if (firstValid !== undefined) {
+        for (let i = 0; i < result.length; i++) {
+          if (result[i] === null || Number.isNaN(result[i])) result[i] = firstValid;
+          else break;
+        }
+      }
+      return result;
+    }
+
+    function generateFallbackSeries(timeline, base, amp, drift, freq, seed, decimals = 2) {
+      return timeline.map((_, i) => {
+        const t = i / timeline.length;
+        const wave = Math.sin((i + seed) * freq) * amp + Math.cos((i + seed * 2) * (freq * 0.55)) * (amp * 0.45);
+        const val = base + drift * t + wave;
+        return Number(val.toFixed(decimals));
+      });
+    }
+
+    function getFallbackTwelveData(timeline) {
+      return {
+        tltVol:   generateFallbackSeries(timeline, 13.4, 1.8, 1.4, 0.16, 3, 2),
+        hygIef:   generateFallbackSeries(timeline, 0.25, 0.75, -0.55, 0.14, 7, 2),
+        iefDev:   generateFallbackSeries(timeline, 0.15, 0.65, -0.45, 0.15, 11, 2),
+        usdjpy:   generateFallbackSeries(timeline, 155.4, 1.4, 0.8, 0.12, 5, 2),
+        usdjpy5d: generateFallbackSeries(timeline, 0.15, 1.1, -0.3, 0.22, 9, 2),
+      };
+    }
+
+    /* =====================================================================
+       6. FIVE PUBLIC APIs PARALLEL FETCHING
+       ===================================================================== */
+    async function fetchTwelveData(apiKey, timeline) {
+      if (!apiKey || !apiKey.trim()) {
+        throw new Error('NO_KEY');
+      }
+      const url = `https://api.twelvedata.com/time_series?symbol=TLT,HYG,IEF,USD/JPY&interval=1day&outputsize=120&apikey=${encodeURIComponent(apiKey.trim())}`;
+      const json = await fetchWithTimeout(url);
+
+      if (json.status === 'error' || json.code === 429 || json.code === 401) {
+        throw new Error(json.message || 'Twelve Data API error');
+      }
+
+      const tltRaw = json['TLT']?.values;
+      const hygRaw = json['HYG']?.values;
+      const iefRaw = json['IEF']?.values;
+      const jpyRaw = json['USD/JPY']?.values;
+
+      if (!Array.isArray(tltRaw) || !Array.isArray(hygRaw) || !Array.isArray(iefRaw) || !Array.isArray(jpyRaw)) {
+        throw new Error('Twelve Data response missing required symbols');
+      }
+
+      // Sort ascending by date
+      const parseSeries = (arr) => arr
+        .map(r => ({ date: r.datetime.slice(0, 10), close: parseFloat(r.close) }))
+        .filter(r => !Number.isNaN(r.close))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      const tlt = parseSeries(tltRaw);
+      const hyg = parseSeries(hygRaw);
+      const ief = parseSeries(iefRaw);
+      const jpy = parseSeries(jpyRaw);
+
+      // 1. TLT 20-day annualized volatility (%): sample std of 20 daily simple returns * sqrt(252) * 100
+      const tltVolMap = {};
+      for (let i = 20; i < tlt.length; i++) {
+        const returns = [];
+        for (let k = i - 19; k <= i; k++) {
+          returns.push((tlt[k].close / tlt[k - 1].close) - 1);
+        }
+        const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+        const variance = returns.reduce((sum, r) => sum + Math.pow(r - mean, 2), 0) / (returns.length - 1);
+        const annVol = Math.sqrt(variance) * Math.sqrt(252) * 100;
+        tltVolMap[tlt[i].date] = Number(annVol.toFixed(2));
+      }
+
+      // 2. HYG/IEF 20-day change (%)
+      const iefByDate = {};
+      ief.forEach(r => { iefByDate[r.date] = r.close; });
+      const ratioSeries = [];
+      for (const r of hyg) {
+        if (iefByDate[r.date]) {
+          ratioSeries.push({ date: r.date, ratio: r.close / iefByDate[r.date] });
+        }
+      }
+      const hygIefMap = {};
+      for (let i = 20; i < ratioSeries.length; i++) {
+        const chg = ((ratioSeries[i].ratio / ratioSeries[i - 20].ratio) - 1) * 100;
+        hygIefMap[ratioSeries[i].date] = Number(chg.toFixed(2));
+      }
+
+      // 3. IEF 20-day SMA deviation (%)
+      const iefDevMap = {};
+      for (let i = 19; i < ief.length; i++) {
+        let sum = 0;
+        for (let k = i - 19; k <= i; k++) sum += ief[k].close;
+        const sma20 = sum / 20;
+        const dev = ((ief[i].close / sma20) - 1) * 100;
+        iefDevMap[ief[i].date] = Number(dev.toFixed(2));
+      }
+
+      // 4. USD/JPY close & 5-trading-day change (%)
+      const usdjpyMap = {};
+      const usdjpy5dMap = {};
+      for (let i = 0; i < jpy.length; i++) {
+        usdjpyMap[jpy[i].date] = Number(jpy[i].close.toFixed(2));
+        if (i >= 5) {
+          const chg5 = ((jpy[i].close / jpy[i - 5].close) - 1) * 100;
+          usdjpy5dMap[jpy[i].date] = Number(chg5.toFixed(2));
+        }
+      }
+
+      return {
+        tltVol:   alignAndForwardFill(tltVolMap, timeline),
+        hygIef:   alignAndForwardFill(hygIefMap, timeline),
+        iefDev:   alignAndForwardFill(iefDevMap, timeline),
+        usdjpy:   alignAndForwardFill(usdjpyMap, timeline),
+        usdjpy5d: alignAndForwardFill(usdjpy5dMap, timeline),
+      };
+    }
+
+    async function fetchTreasuryTGA(timeline) {
+      const startDate = getDateDaysAgo(125);
+      const url = `https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/dts/operating_cash_balance?filter=record_date:gte:${startDate}&page[size]=500&sort=-record_date`;
+      const json = await fetchWithTimeout(url);
+      if (!json || !Array.isArray(json.data) || json.data.length === 0) {
+        throw new Error('Treasury TGA empty data');
+      }
+
+      const closingMap = {};
+      const openingMap = {};
+      for (const row of json.data) {
+        const d = row.record_date;
+        const acc = (row.account_type || '').toLowerCase();
+        const rawVal = parseFloat(row.close_today_bal ?? row.open_today_bal);
+        if (Number.isNaN(rawVal)) continue;
+        // Raw unit is millions USD -> / 100 = 億美元 (100M USD)
+        const valInYi = Number((rawVal / 100).toFixed(1));
+        if (acc.includes('closing balance') && acc.includes('treasury general account')) {
+          closingMap[d] = valInYi;
+        } else if (acc.includes('opening balance') && acc.includes('treasury general account')) {
+          openingMap[d] = valInYi;
+        }
+      }
+
+      const merged = { ...openingMap, ...closingMap };
+      if (Object.keys(merged).length === 0) throw new Error('No TGA rows matched');
+      return alignAndForwardFill(merged, timeline);
+    }
+
+    async function fetchNYFedONRRP(timeline) {
+      let json = null;
+      try {
+        json = await fetchWithTimeout('https://markets.newyorkfed.org/api/rp/reverserepo/all/results/last/90.json');
+      } catch (e) {
+        json = await fetchWithTimeout('https://markets.newyorkfed.org/api/rp/reverserepo/all/results/latest.json');
+      }
+      const ops = json?.repo?.operations;
+      if (!Array.isArray(ops) || ops.length === 0) {
+        throw new Error('NY Fed ON RRP empty operations');
+      }
+
+      const sumByDate = {};
+      for (const op of ops) {
+        const d = op.operationDate;
+        const amt = parseFloat(op.totalAmtAccepted);
+        if (!d || Number.isNaN(amt)) continue;
+        sumByDate[d] = (sumByDate[d] || 0) + amt;
+      }
+
+      const mapInYi = {};
+      for (const [d, total] of Object.entries(sumByDate)) {
+        // Divide by 1e8 -> 億美元
+        mapInYi[d] = Number((total / 1e8).toFixed(1));
+      }
+      return alignAndForwardFill(mapInYi, timeline);
+    }
+
+    async function fetchDefiLlamaStablecoins(timeline) {
+      const json = await fetchWithTimeout('https://stablecoins.llama.fi/stablecoincharts/all');
+      if (!Array.isArray(json) || json.length === 0) {
+        throw new Error('DefiLlama empty array');
+      }
+      const recent = json.slice(-110);
+      const mapInYi = {};
+      for (const item of recent) {
+        const ts = parseInt(item.date, 10) * 1000;
+        const val = parseFloat(item.totalCirculatingUSD?.peggedUSD);
+        if (Number.isNaN(ts) || Number.isNaN(val)) continue;
+        const d = formatDateYYYYMMDD(new Date(ts));
+        mapInYi[d] = Number((val / 1e8).toFixed(1));
+      }
+      return alignAndForwardFill(mapInYi, timeline);
+    }
+
+    async function fetchCoinGeckoBTC(timeline) {
+      const url = 'https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=90&interval=daily';
+      const json = await fetchWithTimeout(url);
+      if (!json || !Array.isArray(json.prices) || json.prices.length === 0) {
+        throw new Error('CoinGecko empty prices');
+      }
+      const mapUSD = {};
+      for (const [ts, price] of json.prices) {
+        if (Number.isNaN(price)) continue;
+        const d = formatDateYYYYMMDD(new Date(ts));
+        mapUSD[d] = Math.round(price);
+      }
+      return alignAndForwardFill(mapUSD, timeline);
+    }
+
+    /* =====================================================================
+       7. CACHE MANAGEMENT & MASTER DATA LOADER
+       ===================================================================== */
+    function readCache() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.CACHE);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.timestamp) return null;
+        if (Date.now() - parsed.timestamp > CACHE_TTL_MS) return null;
+        return parsed;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function writeCache(payload) {
+      try {
+        // CRITICAL RULE: Never lock degraded Twelve Data fallback into 30-min cache!
+        const cacheObj = {
+          timestamp: Date.now(),
+          dates: payload.dates,
+          sources: {},
+        };
+        for (const key of ['twelvedata', 'treasury', 'nyfed', 'defillama', 'coingecko']) {
+          if (payload.status[key] === 'live') {
+            cacheObj.sources[key] = payload.data[key];
+          }
+        }
+        // Only save if at least one source is live
+        if (Object.keys(cacheObj.sources).length > 0) {
+          localStorage.setItem(STORAGE_KEYS.CACHE, JSON.stringify(cacheObj));
+          state.cacheExpiresAt = cacheObj.timestamp + CACHE_TTL_MS;
+        }
+      } catch (e) {}
+    }
+
+    function updateCachePillUI() {
+      const pill = document.getElementById('cache-status-pill');
+      const text = document.getElementById('cache-status-text');
+      const hasCachedSource = Object.values(state.apiStatus).includes('cache');
+      if (hasCachedSource && state.cacheExpiresAt && Date.now() < state.cacheExpiresAt) {
+        const minsLeft = Math.max(1, Math.ceil((state.cacheExpiresAt - Date.now()) / 60000));
+        text.textContent = `快取生效中（剩餘 ${minsLeft} 分鐘）`;
+        pill.classList.remove('hidden');
+        pill.classList.add('inline-flex');
+      } else {
+        pill.classList.add('hidden');
+        pill.classList.remove('inline-flex');
+      }
+    }
+
+    function recalculate90DayComposite() {
+      const len = state.dates.length;
+      const comp = [];
+      for (let i = 0; i < len; i++) {
+        const snap = {
+          tltVol:     state.history.tltVol[i],
+          hygIef:     state.history.hygIef[i],
+          stablecoin: state.history.stablecoin[i],
+          usdjpy:     state.history.usdjpy[i],
+          usdjpy5d:   state.history.usdjpy5d[i],
+          iefDev:     state.history.iefDev[i],
+          onrrp:      state.history.onrrp[i],
+          tga:        state.history.tga[i],
+          btc:        state.history.btc[i],
+        };
+        comp.push(computeCompositeFromSnapshot(snap).total);
+      }
+      state.history.composite = comp;
+    }
+
+    function syncBaseCurrentFromHistory() {
+      const last = state.dates.length - 1;
+      const keys = ['tltVol', 'hygIef', 'stablecoin', 'usdjpy', 'usdjpy5d', 'iefDev', 'onrrp', 'tga', 'btc'];
+      for (const k of keys) {
+        state.baseCurrent[k] = state.history[k][last];
+        if (!state.manualOverrides[k] && !state.simulation) {
+          state.current[k] = state.baseCurrent[k];
+        }
+      }
+    }
+
+    async function loadAllData(forceRefresh = false) {
+      const timeline = buildLast90CalendarDates();
+      state.dates = timeline;
+
+      const apiKey = (document.getElementById('input-td-key').value || '').trim();
+      const cached = !forceRefresh ? readCache() : null;
+
+      // Mark sources as loading unless satisfied by valid cache
+      const needFetch = {
+        twelvedata: !(cached && cached.sources.twelvedata),
+        treasury:   !(cached && cached.sources.treasury),
+        nyfed:      !(cached && cached.sources.nyfed),
+        defillama:  !(cached && cached.sources.defillama),
+        coingecko:  !(cached && cached.sources.coingecko),
+      };
+
+      for (const k of Object.keys(needFetch)) {
+        state.apiStatus[k] = needFetch[k] ? 'loading' : 'cache';
+      }
+      renderApiCapsules();
+
+      const resultsData = {};
+      const resultsStatus = { ...state.apiStatus };
+
+      // Fill from cache where valid
+      if (cached) {
+        state.cacheExpiresAt = cached.timestamp + CACHE_TTL_MS;
+        for (const k of Object.keys(needFetch)) {
+          if (!needFetch[k]) {
+            resultsData[k] = cached.sources[k];
+          }
+        }
+      } else {
+        state.cacheExpiresAt = null;
+      }
+
+      // Build parallel promises for needed sources
+      const tasks = [];
+
+      if (needFetch.twelvedata) {
+        tasks.push(
+          fetchTwelveData(apiKey, timeline)
+            .then(data => {
+              resultsData.twelvedata = data;
+              resultsStatus.twelvedata = 'live';
+            })
+            .catch(err => {
+              resultsData.twelvedata = getFallbackTwelveData(timeline);
+              resultsStatus.twelvedata = 'degraded';
+              if (err.message === 'NO_KEY') {
+                showToast('尚未輸入 Twelve Data API Key：已啟用範例降級數據，其餘 4 組免 Key API 仍正常更新。請於上方貼上金鑰後點擊「強制刷新 API」。', 'warning', 6000);
+              } else {
+                showToast(`Twelve Data 抓取失敗（${err.message}），已切換至降級數據且不鎖死快取，可於 1 分鐘後重試。`, 'warning', 5500);
+              }
+            })
+        );
+      }
+
+      if (needFetch.treasury) {
+        tasks.push(
+          fetchTreasuryTGA(timeline)
+            .then(arr => {
+              resultsData.treasury = arr;
+              resultsStatus.treasury = 'live';
+            })
+            .catch(() => {
+              resultsData.treasury = generateFallbackSeries(timeline, 7850, 380, 120, 0.13, 2, 1);
+              resultsStatus.treasury = 'degraded';
+            })
+        );
+      }
+
+      if (needFetch.nyfed) {
+        tasks.push(
+          fetchNYFedONRRP(timeline)
+            .then(arr => {
+              resultsData.nyfed = arr;
+              resultsStatus.nyfed = 'live';
+            })
+            .catch(() => {
+              resultsData.nyfed = generateFallbackSeries(timeline, 1650, 420, -520, 0.17, 4, 1);
+              resultsStatus.nyfed = 'degraded';
+            })
+        );
+      }
+
+      if (needFetch.defillama) {
+        tasks.push(
+          fetchDefiLlamaStablecoins(timeline)
+            .then(arr => {
+              resultsData.defillama = arr;
+              resultsStatus.defillama = 'live';
+            })
+            .catch(() => {
+              resultsData.defillama = generateFallbackSeries(timeline, 2940, 45, 35, 0.09, 6, 1);
+              resultsStatus.defillama = 'degraded';
+            })
+        );
+      }
+
+      if (needFetch.coingecko) {
+        tasks.push(
+          fetchCoinGeckoBTC(timeline)
+            .then(arr => {
+              resultsData.coingecko = arr;
+              resultsStatus.coingecko = 'live';
+            })
+            .catch(() => {
+              resultsData.coingecko = generateFallbackSeries(timeline, 74500, 4800, 1800, 0.14, 8, 0);
+              resultsStatus.coingecko = 'degraded';
+            })
+        );
+      }
+
+      await Promise.all(tasks);
+
+      // Merge into state.history
+      state.history.tltVol     = resultsData.twelvedata.tltVol;
+      state.history.hygIef     = resultsData.twelvedata.hygIef;
+      state.history.iefDev     = resultsData.twelvedata.iefDev;
+      state.history.usdjpy     = resultsData.twelvedata.usdjpy;
+      state.history.usdjpy5d   = resultsData.twelvedata.usdjpy5d;
+      state.history.tga        = resultsData.treasury;
+      state.history.onrrp      = resultsData.nyfed;
+      state.history.stablecoin = resultsData.defillama;
+      state.history.btc        = resultsData.coingecko;
+
+      state.apiStatus = resultsStatus;
+      state.lastUpdated = new Date();
+
+      // Save live sources to cache (never saving degraded Twelve Data!)
+      const anyFetchedLive = Object.values(resultsStatus).includes('live');
+      if (anyFetchedLive) {
+        // Preserve already-cached sources if we only partially fetched
+        const mergedDataForCache = { ...resultsData };
+        const mergedStatusForCache = {};
+        for (const k of ['twelvedata', 'treasury', 'nyfed', 'defillama', 'coingecko']) {
+          mergedStatusForCache[k] = (resultsStatus[k] === 'live' || resultsStatus[k] === 'cache') ? 'live' : 'degraded';
+        }
+        writeCache({ dates: timeline, data: mergedDataForCache, status: mergedStatusForCache });
+      }
+
+      recalculate90DayComposite();
+      syncBaseCurrentFromHistory();
+      renderAll();
+
+      if (forceRefresh) {
+        const liveCount = Object.values(resultsStatus).filter(s => s === 'live').length;
+        showToast(`刷新完成：${liveCount}/5 組公開 API 已取得即時數據。`, liveCount === 5 ? 'success' : 'info');
+      }
+    }
+
+    function startRefreshCooldown() {
+      const btn = document.getElementById('btn-force-refresh');
+      const txt = document.getElementById('refresh-btn-text');
+      const icon = document.getElementById('refresh-icon');
+      state.cooldownRemaining = COOLDOWN_SECONDS;
+      btn.disabled = true;
+      icon.classList.add('animate-spin');
+
+      const tick = () => {
+        if (state.cooldownRemaining <= 0) {
+          clearInterval(state.cooldownTimer);
+          state.cooldownTimer = null;
+          btn.disabled = false;
+          icon.classList.remove('animate-spin');
+          txt.textContent = '強制刷新 API';
+        } else {
+          txt.textContent = `冷卻鎖定 (${state.cooldownRemaining}s)`;
+          state.cooldownRemaining--;
+        }
+      };
+      tick();
+      state.cooldownTimer = setInterval(tick, 1000);
+    }
+
+    /* =====================================================================
+       8. DERIVED METRICS (Today Score, 7D Delta, 30D High, Trend Filter)
+       ===================================================================== */
+    function getLiveAnalytics() {
+      const comp = computeCompositeFromSnapshot(state.current);
+      const todayScore = comp.total;
+      const histComp = state.history.composite;
+      const len = histComp.length;
+
+      let score7dAgo = len >= 8 ? histComp[len - 8] : todayScore;
+      let high30d = len > 0 ? Math.max(...histComp.slice(-30), todayScore) : todayScore;
+
+      if (state.simulation) {
+        score7dAgo = state.simulation.score7dAgo;
+        high30d = Math.max(state.simulation.high30d, todayScore);
+      }
+
+      const delta7d = Math.round((todayScore - score7dAgo) * 10) / 10;
+      const pullbackFrom30dHigh = Math.round((high30d - todayScore) * 10) / 10;
+
+      // Trend Filter Lock Rule:
+      // 7d change > 0 AND todayScore >= 45 AND pullback < 10 -> LOCKED
+      const isLocked = (delta7d > 0) && (todayScore >= 45) && (pullbackFrom30dHigh < 10);
+
+      // Trend Direction Label
+      let trendDir = '低位平穩';
+      let trendTone = 'emerald';
+      if (delta7d > 2 && todayScore >= 45) {
+        trendDir = '惡化升溫中';
+        trendTone = 'rose';
+      } else if (delta7d < -2 && (high30d >= 60 || todayScore >= 45)) {
+        trendDir = '見頂回落中';
+        trendTone = 'emerald';
+      } else if (todayScore >= 55) {
+        trendDir = '高檔鈍化整理';
+        trendTone = 'amber';
+      } else if (delta7d > 3) {
+        trendDir = '惡化升溫中';
+        trendTone = 'amber';
+      } else {
+        trendDir = '低位平穩';
+        trendTone = 'emerald';
+      }
+
+      return {
+        ...comp,
+        todayScore,
+        score7dAgo,
+        delta7d,
+        high30d,
+        pullbackFrom30dHigh,
+        isLocked,
+        trendDir,
+        trendTone,
+      };
+    }
+
+    /* =====================================================================
+       9. RENDER FUNCTIONS
+       ===================================================================== */
+    function renderAll() {
+      renderApiCapsules();
+      updateCachePillUI();
+      updateOverrideButtonVisibility();
+      const analytics = getLiveAnalytics();
+      renderGaugeAndSummary(analytics);
+      renderIndicatorCards(analytics);
+      renderHistoryChart();
+      renderDCATracker(analytics);
+      renderLogsTable();
+    }
+
+    function updateOverrideButtonVisibility() {
+      const hasOverride = state.simulation !== null || Object.keys(state.manualOverrides).length > 0;
+      const btn = document.getElementById('btn-reset-override');
+      const badge = document.getElementById('sim-active-badge');
+      if (hasOverride) {
+        btn.classList.remove('hidden');
+        btn.classList.add('inline-flex');
+        badge.classList.remove('hidden');
+      } else {
+        btn.classList.add('hidden');
+        btn.classList.remove('inline-flex');
+        badge.classList.add('hidden');
+      }
+    }
+
+    function renderApiCapsules() {
+      const container = document.getElementById('api-capsules-grid');
+      const statusMap = {
+        loading:  { text: '更新中', dot: 'bg-sky-500 animate-pulse', badge: 'text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-500/15' },
+        live:     { text: '即時',   dot: 'bg-emerald-500',           badge: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/15' },
+        cache:    { text: '快取',   dot: 'bg-cyan-500',              badge: 'text-cyan-800 dark:text-cyan-300 bg-cyan-100 dark:bg-cyan-500/15' },
+        degraded: { text: '降級',   dot: 'bg-amber-500',             badge: 'text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/15' },
+      };
+
+      container.innerHTML = API_CAPSULES.map(c => {
+        const st = statusMap[state.apiStatus[c.id]] || statusMap.loading;
+        return `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${st.dot}"></span>
+              <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">${c.label}</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold flex-shrink-0 ${st.badge}">${st.text}</span>
+          </div>
+        `;
+      }).join('');
+
+      const timeEl = document.getElementById('last-updated-time');
+      if (state.lastUpdated) {
+        timeEl.textContent = state.lastUpdated.toLocaleString('zh-Hant', {
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+        });
+      }
+    }
+
+    function renderGaugeAndSummary(a) {
+      const isDark = document.documentElement.classList.contains('dark');
+      const score = a.todayScore;
+
+      // Gauge SVG styling
+      const arcBg = document.getElementById('gauge-arc-bg');
+      const arcFill = document.getElementById('gauge-arc-fill');
+      const needleLine = document.getElementById('gauge-needle-line');
+      const needlePivot = document.getElementById('gauge-needle-pivot');
+      const needleGroup = document.getElementById('gauge-needle-group');
+
+      arcBg.setAttribute('stroke', isDark ? '#1f2937' : '#cbd5e1');
+      needleLine.setAttribute('stroke', isDark ? '#f8fafc' : '#0f172a');
+      needlePivot.setAttribute('fill', isDark ? '#f8fafc' : '#0f172a');
+      document.querySelectorAll('.gauge-label').forEach(el => {
+        el.setAttribute('fill', isDark ? '#94a3b8' : '#475569');
+      });
+
+      const strokeColor = score >= 70 ? '#f43f5e' : score >= 45 ? '#f59e0b' : '#10b981';
+      const arcLen = 329.87;
+      const offset = arcLen * (1 - Math.max(0, Math.min(100, score)) / 100);
+      arcFill.setAttribute('stroke', strokeColor);
+      arcFill.setAttribute('stroke-dashoffset', offset.toFixed(2));
+
+      const angle = -90 + (Math.max(0, Math.min(100, score)) / 100) * 180;
+      needleGroup.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+
+      // Big Score
+      const scoreEl = document.getElementById('composite-score-val');
+      scoreEl.textContent = score.toFixed(1);
+      scoreEl.className = `text-5xl font-extrabold font-mono tabular-nums tracking-tight ${
+        score >= 70 ? 'text-rose-600 dark:text-rose-400' :
+        score >= 45 ? 'text-amber-600 dark:text-amber-400' :
+                      'text-emerald-600 dark:text-emerald-400'
+      }`;
+
+      // 7D Delta Badge
+      const deltaEl = document.getElementById('score-7d-badge');
+      const dSign = a.delta7d > 0 ? '+' : '';
+      deltaEl.textContent = `近7日 ${dSign}${a.delta7d.toFixed(1)} 分`;
+      if (a.delta7d > 0) {
+        deltaEl.className = 'px-2.5 py-1 rounded-full text-xs font-mono tabular-nums font-semibold border bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
+      } else if (a.delta7d < 0) {
+        deltaEl.className = 'px-2.5 py-1 rounded-full text-xs font-mono tabular-nums font-semibold border bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+      } else {
+        deltaEl.className = 'px-2.5 py-1 rounded-full text-xs font-mono tabular-nums font-semibold border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700';
+      }
+
+      // Trend Direction Badge
+      const dirEl = document.getElementById('trend-dir-badge');
+      dirEl.textContent = a.trendDir;
+      const dirStyles = {
+        rose: 'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-500/40',
+        amber: 'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-500/40',
+        emerald: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40',
+      };
+      dirEl.className = `px-2.5 py-1 rounded-full text-xs font-bold border ${dirStyles[a.trendTone]}`;
+
+      // Light counts
+      document.getElementById('count-green').textContent = a.greenCount;
+      document.getElementById('count-yellow').textContent = a.yellowCount;
+      document.getElementById('count-red').textContent = a.redCount;
+
+      // Market Regime Badge
+      const regimeBadge = document.getElementById('regime-badge');
+      const regimeDot = document.getElementById('regime-dot');
+      const regimeText = document.getElementById('regime-text');
+      if (score >= 70) {
+        regimeBadge.className = 'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold border bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-500/40';
+        regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse';
+        regimeText.textContent = '紅燈：高度危險（系統性去槓桿）';
+      } else if (score >= 45) {
+        regimeBadge.className = 'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold border bg-amber-100 dark:bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-500/40';
+        regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500';
+        regimeText.textContent = '黃燈：警戒震盪（流動性偏緊）';
+      } else {
+        regimeBadge.className = 'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold border bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40';
+        regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+        regimeText.textContent = '綠燈：流動性寬鬆（風險可控）';
+      }
+
+      // 4-Tier Danger Feeling & Highlighted Bar
+      let activeTier = 0;
+      let tierTitle = '安全寬鬆';
+      let feelingText = '美元流動性充裕、債市與匯市波動平穩，市場處於健康順風環境，屬於正常投資節奏。';
+      if (score >= 70) {
+        activeTier = 3;
+        tierTitle = '真正危險';
+        feelingText = '多項核心流動性指標同步亮紅燈，代表機構正在強制平倉去槓桿，市場隨時出現無差別恐慌急殺，嚴禁使用槓桿！';
+      } else if (score >= 60) {
+        activeTier = 2;
+        tierTitle = '危險前哨';
+        feelingText = '資金壓力已逼近臨界點，信用與波動指標明顯惡化，大市隨時有機會轉入急跌段，必須高度防禦、收緊倉位。';
+      } else if (score >= 45) {
+        activeTier = 1;
+        tierTitle = '震盪未危險';
+        feelingText = '資金面冇以前咁鬆、大市偏向震盪拉鋸，但遠未到股災或系統性爆倉級別，毋須過度恐慌，重點是觀察風險方向。';
+      }
+
+      document.getElementById('plain-feeling-text').textContent = feelingText;
+      const tierBadge = document.getElementById('tier-label-badge');
+      tierBadge.textContent = tierTitle;
+      const tierBadgeColors = [
+        'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300',
+        'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300',
+        'bg-orange-100 dark:bg-orange-500/20 text-orange-900 dark:text-orange-300',
+        'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300',
+      ];
+      tierBadge.className = `text-xs font-bold font-mono px-2.5 py-0.5 rounded-lg ${tierBadgeColors[activeTier]}`;
+
+      const activeSegStyles = [
+        'bg-emerald-100 dark:bg-emerald-500/25 border-emerald-400 dark:border-emerald-400 text-emerald-900 dark:text-emerald-200 ring-2 ring-emerald-500/30',
+        'bg-amber-100 dark:bg-amber-500/25 border-amber-400 dark:border-amber-400 text-amber-950 dark:text-amber-200 ring-2 ring-amber-500/30',
+        'bg-orange-100 dark:bg-orange-500/25 border-orange-400 dark:border-orange-400 text-orange-950 dark:text-orange-200 ring-2 ring-orange-500/30',
+        'bg-rose-100 dark:bg-rose-500/25 border-rose-400 dark:border-rose-400 text-rose-950 dark:text-rose-200 ring-2 ring-rose-500/30',
+      ];
+      const inactiveSegStyle = 'bg-white/60 dark:bg-[#111827] border-[#e2e8f0] dark:border-[#1f2937] text-slate-500 dark:text-slate-500 opacity-70';
+      for (let i = 0; i < 4; i++) {
+        document.getElementById(`tier-seg-${i}`).className = `rounded-xl p-2 text-center border transition-all ${i === activeTier ? activeSegStyles[i] : inactiveSegStyle}`;
+      }
+
+      // Direction-Aware Dynamic Strategy Box
+      const stratBox = document.getElementById('strategy-box');
+      const stratText = document.getElementById('strategy-text');
+      if (score >= 80) {
+        stratBox.className = 'rounded-2xl border p-4 bg-rose-50 dark:bg-rose-500/10 border-rose-300 dark:border-rose-500/40 text-rose-900 dark:text-rose-200';
+        stratText.textContent = '【極端恐慌插針區】總分已突破 80 分！歷史上此區間往往對應流動性極端錯殺，可嚴格紀律啟動第一批左側試探底倉（20–30%），但「絕對嚴禁開槓桿」，並預留充足現金等待右側止血確認。';
+      } else if (score >= 70) {
+        stratBox.className = 'rounded-2xl border p-4 bg-rose-50 dark:bg-rose-500/10 border-rose-300 dark:border-rose-500/40 text-rose-900 dark:text-rose-200';
+        stratText.textContent = a.delta7d > 0
+          ? '【高度危險＋持續升溫】壓力指數仍處於上升浪，千萬勿急於抄底接飛刀！保持高比例現金，耐心等待總分見頂回落至少 10 分，或插針至 80 分以上再分批出手。'
+          : '【高度危險但初見降溫】總分仍在 70 以上高危區，但較 7 日前已有回落跡象。繼續密切留意是否回落滿 10 分以觸發第一批試探建倉，切忌提早滿倉。';
+      } else if (score >= 45) {
+        if (a.isLocked) {
+          stratBox.className = 'rounded-2xl border p-4 bg-amber-50 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-200';
+          stratText.textContent = `【警戒升溫期｜切勿接飛刀】雖然目前為黃燈 ${score.toFixed(1)} 分，但較 7 日前上升 ${a.delta7d.toFixed(1)} 分且趨勢濾網已🔒鎖定！代表風險正在擴散途中，暫停右側加倉，優先控制風險部位。`;
+        } else if (a.delta7d < 0) {
+          stratBox.className = 'rounded-2xl border p-4 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 text-emerald-950 dark:text-emerald-200';
+          stratText.textContent = `【見頂回落期｜啟動右側止血觀察】目前為黃燈 ${score.toFixed(1)} 分，且較 7 日前明顯回落 ${Math.abs(a.delta7d).toFixed(1)} 分，趨勢濾網已🔓解鎖！代表最恐慌的去槓桿階段可能過去，請對照下方三階段檢核表分批部署。`;
+        } else {
+          stratBox.className = 'rounded-2xl border p-4 bg-amber-50 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-200';
+          stratText.textContent = `【黃燈震盪整理】總分處於 ${score.toFixed(1)} 分震盪區間，方向尚未明朗。維持現有底倉、不追高不殺低，留意 TLT 波動率與 HYG/IEF 息差是否進一步突破門檻。`;
+        }
+      } else {
+        stratBox.className = 'rounded-2xl border p-4 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 text-emerald-950 dark:text-emerald-200';
+        stratText.textContent = '【流動性寬鬆順風期】綜合壓力指數低於 45 分，宏觀資金面支撐良好。趨勢濾網保持開放，可按既定資產配置穩健持股或執行第三批全面反攻計劃。';
+      }
+
+      // Active Red & Yellow Tags
+      const tagsContainer = document.getElementById('active-alerts-tags');
+      const redItems = INDICATOR_META.filter(m => a.details[m.key].level === 'red');
+      const yellowItems = INDICATOR_META.filter(m => a.details[m.key].level === 'yellow');
+
+      if (redItems.length === 0 && yellowItems.length === 0) {
+        tagsContainer.innerHTML = `<span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">全數 8 項指標均處於綠燈安全區</span>`;
+      } else {
+        const html = [
+          ...redItems.map(m => `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/40"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>${m.name}</span>`),
+          ...yellowItems.map(m => `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>${m.name}</span>`),
+        ].join('');
+        tagsContainer.innerHTML = html;
+      }
+    }
+
+    function renderIndicatorCards(analytics) {
+      const b1 = document.getElementById('cards-block-1');
+      const b2 = document.getElementById('cards-block-2');
+
+      const buildCardHTML = (m) => {
+        const val = state.current[m.key];
+        const res = analytics.details[m.key];
+        const hist = state.history[m.key];
+        const val7dAgo = hist.length >= 8 ? hist[hist.length - 8] : val;
+        const diff7d = (val !== undefined && val7dAgo !== undefined) ? (val - val7dAgo) : 0;
+
+        // Source Badge
+        let srcLabel = '即時 API';
+        let srcStyle = 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300';
+        if (state.simulation || state.manualOverrides[m.key] || (m.hasSecondary && state.manualOverrides[m.secondaryKey])) {
+          srcLabel = '手動覆寫';
+          srcStyle = 'bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300';
+        } else {
+          const st = state.apiStatus[m.apiGroup];
+          if (st === 'cache') {
+            srcLabel = '快取 API';
+            srcStyle = 'bg-cyan-100 dark:bg-cyan-500/15 text-cyan-800 dark:text-cyan-300';
+          } else if (st === 'degraded') {
+            srcLabel = '降級數據';
+            srcStyle = 'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300';
+          } else if (st === 'loading') {
+            srcLabel = '讀取中';
+            srcStyle = 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300';
+          }
+        }
+
+        const lightConfig = {
+          green:  { label: '綠燈', cls: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40', dot: 'bg-emerald-500', borderTop: 'border-t-emerald-500' },
+          yellow: { label: '黃燈', cls: 'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-500/40', dot: 'bg-amber-500', borderTop: 'border-t-amber-500' },
+          red:    { label: '紅燈', cls: 'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-500/40', dot: 'bg-rose-500', borderTop: 'border-t-rose-500' },
+        }[res.level];
+
+        const diffSign = diff7d > 0 ? '+' : '';
+        const diffFormatted = m.unit === '$'
+          ? `${diffSign}$${formatNumber(diff7d, 0)}`
+          : `${diffSign}${formatNumber(diff7d, m.decimals)}${m.unit}`;
+
+        const scoreLabel = m.weight > 0 ? `+${res.score.toFixed(1)} / ${m.weight}分` : '輔助 0分';
+
+        return `
+          <div class="rounded-2xl bg-white dark:bg-[#111827] border border-[#e2e8f0] dark:border-[#1f2937] border-t-4 ${lightConfig.borderTop} p-4 shadow-sm flex flex-col justify-between gap-3 transition-colors">
+            <!-- Header -->
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <h3 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">${m.name}</h3>
+                    <button type="button" data-tooltip="ind_${m.key}"
+                            class="tt-trigger flex-shrink-0 w-4 h-4 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border border-slate-200 dark:border-slate-700 text-[10px] font-bold flex items-center justify-center transition-colors">?</button>
+                  </div>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${m.sub}</p>
+                </div>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border flex-shrink-0 ${lightConfig.cls}">
+                  <span class="w-1.5 h-1.5 rounded-full ${lightConfig.dot}"></span>
+                  ${lightConfig.label}
+                </span>
+              </div>
+
+              <!-- Source & Score Row -->
+              <div class="mt-2.5 flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${srcStyle}">${srcLabel}</span>
+                <span class="text-xs font-mono tabular-nums font-bold ${res.score > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'}">${scoreLabel}</span>
+              </div>
+
+              <!-- Editable Input Box -->
+              <div class="mt-3 rounded-xl bg-[#f1f5f9] dark:bg-[#080c14] border border-[#e2e8f0] dark:border-[#1f2937] p-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="inp-${m.key}" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">即時數值</label>
+                  <div class="flex items-center gap-1">
+                    ${m.unit === '$' ? '<span class="text-sm font-mono font-bold text-slate-500 dark:text-slate-400">$</span>' : ''}
+                    <input id="inp-${m.key}" data-metric="${m.key}" type="number" step="${m.step}"
+                           value="${val !== undefined && !Number.isNaN(val) ? Number(val).toFixed(m.decimals) : ''}"
+                           class="metric-input w-28 text-right font-mono tabular-nums text-lg font-extrabold bg-transparent text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-sky-500 rounded px-1" />
+                    ${m.unit && m.unit !== '$' ? `<span class="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">${m.unit}</span>` : ''}
+                  </div>
+                </div>
+
+                ${m.hasSecondary ? `
+                  <div class="mt-2 pt-2 border-t border-[#e2e8f0] dark:border-[#1f2937] flex items-center justify-between gap-2">
+                    <label for="inp-${m.secondaryKey}" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">5日變動%</label>
+                    <div class="flex items-center gap-1">
+                      <input id="inp-${m.secondaryKey}" data-metric="${m.secondaryKey}" type="number" step="0.1"
+                             value="${state.current[m.secondaryKey] !== undefined ? Number(state.current[m.secondaryKey]).toFixed(2) : '0.00'}"
+                             class="metric-input w-20 text-right font-mono tabular-nums text-sm font-bold bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500 rounded px-1" />
+                      <span class="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">%</span>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Footer Metadata -->
+            <div class="space-y-2 pt-1">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-500 dark:text-slate-400">近 7 日變化</span>
+                <span class="font-mono tabular-nums font-bold text-slate-700 dark:text-slate-300">${diffFormatted}</span>
+              </div>
+              <div class="text-[10px] leading-snug text-slate-500 dark:text-slate-400 bg-[#f8fafc] dark:bg-[#080c14]/70 rounded-lg px-2 py-1.5 border border-[#e2e8f0] dark:border-[#1f2937]">
+                ${m.thresholds}
+              </div>
+              <div class="flex justify-end">
+                <a href="${m.linkUrl}" target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline">
+                  <span>${m.linkText}</span>
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/>
+                  </svg>
+                </a>
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
+      b1.innerHTML = INDICATOR_META.filter(m => m.block === 1).map(buildCardHTML).join('');
+      b2.innerHTML = INDICATOR_META.filter(m => m.block === 2).map(buildCardHTML).join('');
+
+      // Attach live input listeners
+      document.querySelectorAll('.metric-input').forEach(inp => {
+        inp.addEventListener('change', (e) => {
+          const metric = e.target.dataset.metric;
+          const num = parseFloat(e.target.value);
+          if (Number.isNaN(num)) return;
+          state.current[metric] = num;
+          state.manualOverrides[metric] = true;
+          renderAll();
+        });
+      });
+    }
+
+    /* =====================================================================
+       10. CHART.JS 90-DAY TREND CHART WITH CUSTOM 45 & 70 THRESHOLD LINES
+       ===================================================================== */
+    const thresholdLinesPlugin = {
+      id: 'thresholdLines',
+      afterDatasetsDraw(chart) {
+        if (state.chartMetric !== 'composite') return;
+        const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+        const isDark = document.documentElement.classList.contains('dark');
+
+        const drawLine = (val, color, label) => {
+          const yPos = y.getPixelForValue(val);
+          if (yPos < top || yPos > bottom) return;
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([6, 4]);
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = color;
+          ctx.moveTo(left, yPos);
+          ctx.lineTo(right, yPos);
+          ctx.stroke();
+
+          ctx.setLineDash([]);
+          ctx.font = '600 11px "JetBrains Mono", "Noto Sans TC", sans-serif';
+          const textWidth = ctx.measureText(label).width;
+          const padX = 6, boxH = 18;
+          const boxX = right - textWidth - padX * 2 - 4;
+          const boxY = yPos - boxH - 4;
+
+          ctx.fillStyle = isDark ? 'rgba(17, 24, 39, 0.9)' : 'rgba(255, 255, 255, 0.92)';
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(boxX, boxY, textWidth + padX * 2, boxH, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = color;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, boxX + padX, boxY + boxH / 2);
+          ctx.restore();
+        };
+
+        drawLine(45, isDark ? '#fbbf24' : '#d97706', '45 黃燈警戒線');
+        drawLine(70, isDark ? '#fb7185' : '#e11d48', '70 紅燈危險線');
+      }
+    };
+
+    function renderHistoryChart() {
+      const metric = state.chartMetric;
+      const range = state.chartRange;
+      const isDark = document.documentElement.classList.contains('dark');
+
+      // Update active range button style
+      document.querySelectorAll('.chart-range-btn').forEach(btn => {
+        const active = parseInt(btn.dataset.range, 10) === range;
+        btn.className = `chart-range-btn px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors ${
+          active
+            ? 'bg-sky-600 text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+        }`;
+      });
+
+      const fullDates = state.dates;
+      const baseSeries = [...(state.history[metric] || [])];
+
+      // Reflect live edited/simulated value on the final data point
+      if (baseSeries.length > 0) {
+        if (metric === 'composite') {
+          baseSeries[baseSeries.length - 1] = getLiveAnalytics().todayScore;
+        } else if (state.current[metric] !== undefined) {
+          baseSeries[baseSeries.length - 1] = state.current[metric];
+        }
+      }
+
+      const slicedDates = fullDates.slice(-range);
+      const slicedData = baseSeries.slice(-range);
+
+      // Update 4 Summary Boxes
+      const latest = slicedData[slicedData.length - 1];
+      const high = slicedData.length ? Math.max(...slicedData) : null;
+      const low = slicedData.length ? Math.min(...slicedData) : null;
+      const val7dAgo = slicedData.length >= 8 ? slicedData[slicedData.length - 8] : latest;
+      const diff7d = (latest !== null && val7dAgo !== null) ? (latest - val7dAgo) : 0;
+
+      document.getElementById('chart-stat-latest').textContent = formatMetricValue(metric, latest);
+      document.getElementById('chart-stat-high').textContent = formatMetricValue(metric, high);
+      document.getElementById('chart-stat-low').textContent = formatMetricValue(metric, low);
+
+      const el7d = document.getElementById('chart-stat-7d');
+      const sign = diff7d > 0 ? '+' : '';
+      el7d.textContent = `${sign}${formatMetricValue(metric, diff7d)}`;
+      el7d.className = `mt-1 text-lg font-extrabold font-mono tabular-nums ${
+        diff7d > 0 ? 'text-rose-600 dark:text-rose-400' :
+        diff7d < 0 ? 'text-emerald-600 dark:text-emerald-400' :
+                     'text-slate-700 dark:text-slate-300'
+      }`;
+
+      const ctx = document.getElementById('history-chart').getContext('2d');
+      const lineColor = metric === 'composite'
+        ? (latest >= 70 ? '#f43f5e' : latest >= 45 ? '#f59e0b' : '#10b981')
+        : '#0ea5e9';
+
+      const gradient = ctx.createLinearGradient(0, 0, 0, 320);
+      gradient.addColorStop(0, lineColor + '44');
+      gradient.addColorStop(1, lineColor + '00');
+
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.08)';
+      const tickColor = isDark ? '#94a3b8' : '#475569';
+      const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+      const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+      const tooltipBorder = isDark ? '#334155' : '#cbd5e1';
+
+      if (state.chartInstance) {
+        state.chartInstance.destroy();
+      }
+
+      const selectEl = document.getElementById('chart-metric-select');
+      const metricLabel = selectEl.options[selectEl.selectedIndex]?.text || metric;
+
+      state.chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: slicedDates.map(d => d.slice(5)), // MM-DD
+          datasets: [{
+            label: metricLabel,
+            data: slicedData,
+            borderColor: lineColor,
+            backgroundColor: gradient,
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.25,
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: lineColor,
+            pointHoverBorderColor: isDark ? '#0b0f19' : '#ffffff',
+            pointHoverBorderWidth: 2,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              align: 'end',
+              labels: {
+                color: tickColor,
+                font: { family: 'Inter, Noto Sans TC, sans-serif', size: 11, weight: '600' },
+                boxWidth: 12,
+                usePointStyle: true,
+              }
+            },
+            tooltip: {
+              backgroundColor: tooltipBg,
+              titleColor: tooltipText,
+              bodyColor: tooltipText,
+              borderColor: tooltipBorder,
+              borderWidth: 1,
+              padding: 10,
+              cornerRadius: 10,
+              titleFont: { family: 'JetBrains Mono, monospace', size: 12, weight: '700' },
+              bodyFont: { family: 'JetBrains Mono, Noto Sans TC, monospace', size: 12 },
+              callbacks: {
+                title: (items) => slicedDates[items[0].dataIndex] || '',
+                label: (item) => ` ${metricLabel}: ${formatMetricValue(metric, item.parsed.y)}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: gridColor, drawBorder: false },
+              ticks: {
+                color: tickColor,
+                maxTicksLimit: 10,
+                font: { family: 'JetBrains Mono, monospace', size: 11 }
+              }
+            },
+            y: {
+              min: metric === 'composite' ? 0 : undefined,
+              max: metric === 'composite' ? 100 : undefined,
+              grid: { color: gridColor, drawBorder: false },
+              ticks: {
+                color: tickColor,
+                font: { family: 'JetBrains Mono, monospace', size: 11 }
+              }
+            }
+          }
+        },
+        plugins: [thresholdLinesPlugin]
+      });
+    }
+
+    /* =====================================================================
+       11. 3-STAGE DCA TRIGGER TRACKER + TREND FILTER
+       ===================================================================== */
+    function renderDCATracker(a) {
+      document.getElementById('tf-today-vs-high').textContent = `${a.todayScore.toFixed(1)} 分 / ${a.high30d.toFixed(1)} 分`;
+      document.getElementById('tf-pullback-text').textContent = `自 30 日高點回落 ${a.pullbackFrom30dHigh.toFixed(1)} 分`;
+
+      const dSign = a.delta7d > 0 ? '+' : '';
+      const tf7dEl = document.getElementById('tf-7d-val');
+      tf7dEl.textContent = `${dSign}${a.delta7d.toFixed(1)} 分`;
+      tf7dEl.className = `mt-1.5 text-xl font-extrabold font-mono tabular-nums ${
+        a.delta7d > 0 ? 'text-rose-600 dark:text-rose-400' :
+        a.delta7d < 0 ? 'text-emerald-600 dark:text-emerald-400' :
+                        'text-slate-700 dark:text-slate-300'
+      }`;
+      document.getElementById('tf-7d-desc').textContent = `7 日前基準分數：${a.score7dAgo.toFixed(1)} 分（${a.trendDir}）`;
+
+      const lockBanner = document.getElementById('tf-lock-banner');
+      const lockTitle = document.getElementById('tf-lock-title');
+      const lockDesc = document.getElementById('tf-lock-desc');
+      if (a.isLocked) {
+        lockBanner.className = 'rounded-2xl border p-4 flex flex-col justify-center bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-900 dark:text-rose-200';
+        lockTitle.textContent = '🔒 鎖定狀態（風險升溫中）';
+        lockDesc.textContent = '符合「7日變化 > 0 ＋ 今日 ≥ 45 ＋ 自高點回落 < 10分」，強制攔截第二、三批右側建倉，嚴防接飛刀。';
+      } else {
+        lockBanner.className = 'rounded-2xl border p-4 flex flex-col justify-center bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200';
+        lockTitle.textContent = '🔓 濾網已解鎖（允許右側評估）';
+        lockDesc.textContent = '未觸發升溫攔截條件，可依下方三階段檢核表條件評估分批建倉。';
+      }
+
+      // Stage 1: (A) 30d high >= 70 & pullback >= 10 OR (B) todayScore >= 80
+      const s1TrackA = a.high30d >= 70 && a.pullbackFrom30dHigh >= 10;
+      const s1TrackB = a.todayScore >= 80;
+      const s1Triggered = s1TrackA || s1TrackB;
+      const s1Progress = s1Triggered ? 100 : Math.min(95, Math.round(
+        Math.max(
+          (Math.min(a.high30d, 70) / 70) * 50 + (Math.min(a.pullbackFrom30dHigh, 10) / 10) * 50,
+          (a.todayScore / 80) * 100
+        )
+      ));
+
+      // Stage 2: Unlocked + score < 70 + delta7d < 0 + TLT != red + HYG/IEF != red
+      const tltNotRed = a.details.tltVol.level !== 'red';
+      const hygNotRed = a.details.hygIef.level !== 'red';
+      const s2Checks = [
+        { label: '通過趨勢濾網（未鎖定）', pass: !a.isLocked },
+        { label: '綜合總分 < 70 分', pass: a.todayScore < 70 },
+        { label: '近 7 日變化 < 0（降溫）', pass: a.delta7d < 0 },
+        { label: 'TLT 波動率與 HYG/IEF 均非紅燈', pass: tltNotRed && hygNotRed },
+      ];
+      const s2PassCount = s2Checks.filter(c => c.pass).length;
+      const s2Triggered = !a.isLocked && s2PassCount === s2Checks.length;
+      const s2Progress = a.isLocked ? 0 : Math.round((s2PassCount / s2Checks.length) * 100);
+
+      // Stage 3: Unlocked + score < 45 + delta7d <= 5
+      const s3Checks = [
+        { label: '通過趨勢濾網（未鎖定）', pass: !a.isLocked },
+        { label: '綜合總分 < 45 分（綠燈寬鬆）', pass: a.todayScore < 45 },
+        { label: '近 7 日變化 ≤ +5 分（無急升）', pass: a.delta7d <= 5 },
+      ];
+      const s3PassCount = s3Checks.filter(c => c.pass).length;
+      const s3Triggered = !a.isLocked && s3PassCount === s3Checks.length;
+      const s3Progress = a.isLocked ? 0 : Math.round((s3PassCount / s3Checks.length) * 100);
+
+      const stagesHTML = [
+        {
+          title: '第一批：試探底倉（20–30%）',
+          subtitle: '雙軌觸發：高點回落止穩 或 左側極端插針',
+          triggered: s1Triggered,
+          locked: false,
+          progress: s1Progress,
+          statusText: s1TrackB ? '已觸發（B軌：極端插針，嚴禁槓桿）' : s1TrackA ? '已觸發（A軌：見頂回落 ≥10分）' : '待命中',
+          checks: [
+            { label: `(A) 30日高點 ≥70 且回落 ≥10分（現高點 ${a.high30d.toFixed(1)}／回落 ${a.pullbackFrom30dHigh.toFixed(1)}）`, pass: s1TrackA },
+            { label: `(B) 今日總分 ≥80分 左側極端插針（現 ${a.todayScore.toFixed(1)} 分）`, pass: s1TrackB },
+          ],
+        },
+        {
+          title: '第二批：止血確認（30–40%）',
+          subtitle: '右側確認資金面降溫與債市回穩',
+          triggered: s2Triggered,
+          locked: a.isLocked,
+          progress: s2Progress,
+          statusText: a.isLocked ? '🔒 已被趨勢濾網攔截' : s2Triggered ? '已觸發（止血確認）' : `達成 ${s2PassCount}/${s2Checks.length} 項`,
+          checks: s2Checks,
+        },
+        {
+          title: '第三批：全面反攻（30–40%）',
+          subtitle: '流動性重返綠燈寬鬆環境',
+          triggered: s3Triggered,
+          locked: a.isLocked,
+          progress: s3Progress,
+          statusText: a.isLocked ? '🔒 已被趨勢濾網攔截' : s3Triggered ? '已觸發（全面反攻）' : `達成 ${s3PassCount}/${s3Checks.length} 項`,
+          checks: s3Checks,
+        },
+      ].map(st => {
+        const cardBorder = st.locked
+          ? 'border-rose-300 dark:border-rose-500/40 bg-rose-50/40 dark:bg-rose-950/10'
+          : st.triggered
+            ? 'border-emerald-400 dark:border-emerald-500/50 bg-emerald-50/50 dark:bg-emerald-950/15'
+            : 'border-[#e2e8f0] dark:border-[#1f2937] bg-[#f8fafc] dark:bg-[#080c14]';
+
+        const pillCls = st.locked
+          ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300'
+          : st.triggered
+            ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'
+            : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300';
+
+        const barColor = st.locked ? 'bg-rose-500' : st.triggered ? 'bg-emerald-500' : 'bg-sky-500';
+
+        return `
+          <div class="rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${cardBorder}">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">${st.title}</h3>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${st.subtitle}</p>
+                </div>
+              </div>
+              <div class="mt-2.5 flex items-center justify-between gap-2">
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${pillCls}">${st.statusText}</span>
+                <span class="text-xs font-mono tabular-nums font-bold text-slate-600 dark:text-slate-400">${st.progress}%</span>
+              </div>
+              <!-- Progress Bar -->
+              <div class="mt-2 w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-500 ${barColor}" style="width: ${st.progress}%"></div>
+              </div>
+              <!-- Checklist -->
+              <ul class="mt-3 space-y-1.5">
+                ${st.checks.map(c => `
+                  <li class="flex items-start gap-2 text-xs">
+                    <span class="mt-0.5 flex-shrink-0 font-bold ${c.pass ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-600'}">
+                      ${c.pass ? '✓' : '○'}
+                    </span>
+                    <span class="${c.pass ? 'text-slate-800 dark:text-slate-200 font-medium' : 'text-slate-500 dark:text-slate-400'}">${c.label}</span>
+                  </li>
+                `).join('')}
+              </ul>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('dca-stages-grid').innerHTML = stagesHTML;
+    }
+
+    /* =====================================================================
+       12. ONE-CLICK SCENARIO SIMULATIONS
+       ===================================================================== */
+    function applyScenario(type) {
+      if (type === 'restore') {
+        state.simulation = null;
+        state.manualOverrides = {};
+        syncBaseCurrentFromHistory();
+        renderAll();
+        showToast('已恢復即時／快取 API 數據，清除所有模擬與手動覆寫。', 'info');
+        return;
+      }
+
+      state.manualOverrides = {};
+
+      if (type === 'worsening') {
+        // Exact 55.0 pts: TLT yellow(10) + HYG green(0) + Stablecoin red(15) + USDJPY red(15) + IEF green(0) + ON RRP red(8) + TGA red(7) = 55.0
+        state.current = {
+          tltVol: 15.80,
+          hygIef: -0.20,
+          stablecoin: 2680.0,
+          usdjpy: 152.60,
+          usdjpy5d: -3.20,
+          iefDev: -0.25,
+          onrrp: 75.0,
+          tga: 9750.0,
+          btc: 64500,
+        };
+        state.simulation = { type: 'worsening', score7dAgo: 35.0, high30d: 55.0 };
+        showToast('已套用「惡化途中 (55分▲)」：7日前 35分 → 今日 55分，趨勢濾網🔒鎖定！', 'warning');
+      } else if (type === 'receding') {
+        // Exact 55.0 pts, TLT & HYG/IEF NOT red! 30d high 80, 7d ago 68 -> today 55 -> Unlocked + Batch 1 & 2 triggered!
+        state.current = {
+          tltVol: 15.20,
+          hygIef: -0.15,
+          stablecoin: 2710.0,
+          usdjpy: 152.90,
+          usdjpy5d: -1.10,
+          iefDev: -0.30,
+          onrrp: 85.0,
+          tga: 9650.0,
+          btc: 66200,
+        };
+        state.simulation = { type: 'receding', score7dAgo: 68.0, high30d: 80.0 };
+        showToast('已套用「見頂回落 (55分▼)」：30日高點 80分 → 7日前 68分 → 今日 55分，濾網🔓解鎖並觸發第一、二批！', 'success');
+      } else if (type === 'extreme') {
+        // Exact 84.5 pts: TLT red(20) + HYG red(20) + Stablecoin red(15) + USDJPY red(15) + IEF yellow(7.5) + ON RRP green(0) + TGA red(7) = 84.5
+        state.current = {
+          tltVol: 21.60,
+          hygIef: -3.45,
+          stablecoin: 2620.0,
+          usdjpy: 149.20,
+          usdjpy5d: -4.85,
+          iefDev: -1.15,
+          onrrp: 1250.0,
+          tga: 9920.0,
+          btc: 53800,
+        };
+        state.simulation = { type: 'extreme', score7dAgo: 58.0, high30d: 84.5 };
+        showToast('已套用「極端插針 (84.5分)」：觸發第一批左側極端插針，嚴禁使用槓桿！', 'error');
+      }
+
+      renderAll();
+    }
+
+    /* =====================================================================
+       13. DECISION LOGS (LocalStorage + UTF-8 BOM CSV Export)
+       ===================================================================== */
+    function loadLogs() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.LOGS);
+        state.logs = raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        state.logs = [];
+      }
+    }
+
+    function saveLogs() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(state.logs));
+      } catch (e) {}
+    }
+
+    function addLogSnapshot() {
+      const noteInput = document.getElementById('input-log-note');
+      const note = (noteInput.value || '').trim() || '例行監察快照';
+      const a = getLiveAnalytics();
+      const entry = {
+        id: Date.now(),
+        time: new Date().toLocaleString('zh-Hant', {
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', hour12: false
+        }),
+        score: a.todayScore,
+        tltVol: state.current.tltVol,
+        hygIef: state.current.hygIef,
+        stablecoin: state.current.stablecoin,
+        usdjpy: state.current.usdjpy,
+        usdjpy5d: state.current.usdjpy5d,
+        iefDev: state.current.iefDev,
+        onrrp: state.current.onrrp,
+        tga: state.current.tga,
+        btc: state.current.btc,
+        note,
+      };
+      state.logs.unshift(entry);
+      saveLogs();
+      noteInput.value = '';
+      renderLogsTable();
+      showToast('已儲存今日操作快照至本地日誌。', 'success');
+    }
+
+    function renderLogsTable() {
+      const tbody = document.getElementById('logs-table-body');
+      if (!state.logs.length) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="12" class="py-8 text-center text-slate-400 dark:text-slate-500">
+              尚無任何操作日誌快照，點擊上方「儲存今日操作快照」即可開始記錄。
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = state.logs.map(row => {
+        const scoreCls = row.score >= 70
+          ? 'text-rose-700 dark:text-rose-400 bg-rose-100 dark:bg-rose-500/15'
+          : row.score >= 45
+            ? 'text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/15'
+            : 'text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/15';
+        return `
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap text-slate-600 dark:text-slate-400">${row.time}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-md font-mono tabular-nums font-bold ${scoreCls}">${Number(row.score).toFixed(1)}</span>
+            </td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.tltVol, 2)}%</td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.hygIef, 2)}%</td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.stablecoin, 1)}億</td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.usdjpy, 2)} <span class="text-[10px] text-slate-400">(${formatNumber(row.usdjpy5d, 1)}%)</span></td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.iefDev, 2)}%</td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.onrrp, 1)}億</td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">${formatNumber(row.tga, 1)}億</td>
+            <td class="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">$${formatNumber(row.btc, 0)}</td>
+            <td class="py-2.5 px-3 text-slate-700 dark:text-slate-300 max-w-xs break-words">${escapeHtml(row.note)}</td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap">
+              <button type="button" data-del-log="${row.id}"
+                      class="del-log-btn px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors">
+                刪除
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('.del-log-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.dataset.delLog);
+          state.logs = state.logs.filter(r => r.id !== id);
+          saveLogs();
+          renderLogsTable();
+          showToast('已刪除該筆操作日誌。', 'info');
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function exportLogsCSV() {
+      if (!state.logs.length) {
+        showToast('目前沒有日誌可匯出。', 'warning');
+        return;
+      }
+      const headers = ['紀錄時間', '綜合壓力總分', 'TLT波動率(%)', 'HYG/IEF 20日變動(%)', '全球穩定幣(億)', 'USD/JPY', 'USD/JPY 5日變動(%)', 'IEF 20日乖離(%)', 'ON RRP(億)', 'TGA(億)', 'BTC現價(USD)', '操作備忘'];
+      const rows = state.logs.map(r => [
+        r.time, r.score, r.tltVol, r.hygIef, r.stablecoin, r.usdjpy, r.usdjpy5d, r.iefDev, r.onrrp, r.tga, r.btc,
+        `"${String(r.note || '').replace(/"/g, '""')}"`
+      ].join(','));
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `美股轉勢監察日誌_${formatDateYYYYMMDD(new Date())}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('已匯出含 UTF-8 BOM 的 CSV 檔案。', 'success');
+    }
+
+    /* =====================================================================
+       14. BEGINNER-FRIENDLY PLAIN-LANGUAGE ? TOOLTIP SYSTEM
+       ===================================================================== */
+    function getTooltipContent(key) {
+      const a = getLiveAnalytics();
+      const c = state.current;
+
+      const makeStatusObj = (level, valText, msg) => ({ level, valText, msg });
+
+      // Section Tooltips
+      if (key === 'sec_api') {
+        const liveCount = Object.values(state.apiStatus).filter(s => s === 'live' || s === 'cache').length;
+        const lv = liveCount === 5 ? 'green' : liveCount >= 3 ? 'yellow' : 'red';
+        return {
+          title: '5 組公開 API 即時連線狀態',
+          badge: '系統數據源',
+          plain: '就像汽車的 5 個感應器，系統每次刷新會同時向美國財政部、紐約聯儲、市場行情與加密數據庫抓取真實資料，並對齊成過去 90 天的每日紀錄。',
+          high: '代表越多感應器成功連線（綠燈「即時」或藍燈「快取」），畫面上的風險判斷就越貼近真實市場。',
+          low: '若出現黃燈「降級」，代表該來源暫時無法連線或尚未填寫 Twelve Data API Key，系統會用穩定的範例序列墊底，不會令網頁當機。',
+          current: makeStatusObj(lv, `${liveCount} / 5 組正常`, liveCount === 5 ? '全部 5 組公開數據源均正常連線運作中！' : '部分來源處於降級模式，建議檢查網路或填寫 Twelve Data API Key 後刷新。')
+        };
+      }
+
+      if (key === 'sec_gauge') {
+        const lv = a.todayScore >= 70 ? 'red' : a.todayScore >= 45 ? 'yellow' : 'green';
+        return {
+          title: '綜合風險儀表盤（0–100分）',
+          badge: '總體體溫計',
+          plain: '把 8 個專業金融指標濃縮成一個「市場壓力體溫計」。分數越低代表市場資金越充裕、環境越安全；分數越高代表大戶越缺錢、去槓桿風險越大。',
+          high: '分數衝上 70 分以上，就像人發高燒至 40 度，代表機構可能被迫砍倉賣股換現金，股市容易出現急跌。',
+          low: '分數低於 45 分，就像體溫正常，市場資金池水夠深，大跌風險低，適合按正常節奏投資。',
+          current: makeStatusObj(lv, `${a.todayScore.toFixed(1)} 分（${a.trendDir}）`, lv === 'red' ? '目前處於高危發燒區，務必防守並嚴禁槓桿！' : lv === 'yellow' ? '目前處於警戒震盪區，留意分數是正在升溫還是見頂回落。' : '目前體溫健康，流動性處於安全寬鬆區。')
+        };
+      }
+
+      if (key === 'sec_chart') {
+        const lv = a.delta7d > 3 ? 'red' : a.delta7d > 0 ? 'yellow' : 'green';
+        return {
+          title: '90 天歷史趨勢監察圖',
+          badge: '心電圖走勢',
+          plain: '把過去 3 個月的每日風險分數畫成「心電圖」。看單日數字容易誤判，看 90 天曲線才能一眼分辨現在是「剛開始惡化」還是「最壞時間已過」。',
+          high: '曲線持續向上爬升甚至衝破 45 / 70 虛線，代表市場壓力正在快速累積。',
+          low: '曲線從高位拐頭向下或長期貼在 45 虛線以下，代表恐慌消退、資金面回暖。',
+          current: makeStatusObj(lv, `近7日 ${a.delta7d > 0 ? '+' : ''}${a.delta7d.toFixed(1)} 分`, a.delta7d > 0 ? '近一週曲線往上走，壓力正在累積中。' : a.delta7d < 0 ? '近一週曲線往下回落，緊張情緒正在舒緩。' : '近一週走勢平穩，暫無劇烈轉向。')
+        };
+      }
+
+      if (key === 'sec_block1') {
+        const b1Score = a.details.tltVol.score + a.details.hygIef.score + a.details.stablecoin.score + a.details.usdjpy.score;
+        const lv = b1Score >= 45 ? 'red' : b1Score >= 25 ? 'yellow' : 'green';
+        return {
+          title: '區塊 1：四大領先預警指標（70分）',
+          badge: '地震前震偵測',
+          plain: '這 4 個指標反應最快，就像大地震前的「前震儀」，分別監測美債波動、垃圾債違約恐慌、場外穩定幣資金與日圓套息平倉，佔總分高達 70%。',
+          high: '本區得分偏高代表金融體系的「第一張骨牌」已經開始晃動，往往領先美股大跌數天至數週發出警訊。',
+          low: '本區得分低代表最敏感的債市、匯市與場外資金都很安穩，沒有系統性爆倉跡象。',
+          current: makeStatusObj(lv, `${b1Score.toFixed(1)} / 70 分`, lv === 'red' ? '領先指標警報大作，去槓桿前兆已現！' : lv === 'yellow' ? '部分領先指標亮黃燈，需提高警覺。' : '四大領先指標整體平穩，暫無急迫危機。')
+        };
+      }
+
+      if (key === 'sec_block2') {
+        const b2Score = a.details.iefDev.score + a.details.onrrp.score + a.details.tga.score;
+        const lv = b2Score >= 20 ? 'red' : b2Score >= 10 ? 'yellow' : 'green';
+        return {
+          title: '區塊 2：美元流動性水庫與市場定價（30分）',
+          badge: '水庫水位計',
+          plain: '用來觀察美國金融體系的「水庫水位」：包含美債利率壓力、聯準會緩衝水池（ON RRP）、財政部抽水池（TGA），加上比特幣作為機構膽量參考。',
+          high: '本區得分高代表市場「缺水」（財政部抽水或緩衝池乾涸），美股即使想漲也容易顯得後繼無力。',
+          low: '本區得分低代表美元水庫儲水充足，對美股估值形成厚實支撐。',
+          current: makeStatusObj(lv, `${b2Score.toFixed(1)} / 30 分`, lv === 'red' ? '美元流動性水庫偏乾，資金支撐薄弱。' : lv === 'yellow' ? '水庫水位中等，資金面略偏緊。' : '水庫水位健康，資金面無明顯抽水壓力。')
+        };
+      }
+
+      if (key === 'sec_dca') {
+        const lv = a.isLocked ? 'red' : a.todayScore < 45 ? 'green' : 'yellow';
+        return {
+          title: '三階段分批建倉檢核表＋趨勢濾網',
+          badge: '防接飛刀安全閥',
+          plain: '很多散戶虧錢是因為「跌一點就急著抄底」。這套趨勢濾網就像安全閥：只要風險分數正在上升，就算總分看起來不算太高，也會自動🔒鎖住右側加倉，逼你等危機真正見頂回落才分批買入。',
+          high: '當風險從高點大幅回落（或極端插針 ≥80分），各階段進度條會達標 100%，提示按紀律分三批進場。',
+          low: '當濾網處於🔒鎖定狀態時，第二、三批進度會被強制歸零攔截，提醒你管住雙手。',
+          current: makeStatusObj(lv, a.isLocked ? '🔒 濾網鎖定' : '🔓 濾網解鎖', a.isLocked ? '風險正在升溫，濾網已強制攔截右側加倉，切勿接飛刀！' : '濾網已解鎖，可按三階段檢核卡片的達成狀態分批執行。')
+        };
+      }
+
+      if (key === 'sec_log') {
+        return {
+          title: '操作日誌快照（Decision Log）',
+          badge: '投資黑盒子',
+          plain: '就像飛機的「黑盒子」，幫你一鍵拍下當下所有 8 個指標數值與你的想法。事後回顧時，能清楚知道當初為什麼買或為什麼忍手，克服人性健忘與情緒化。',
+          high: '紀錄越完整，越能累積屬於你自己的宏觀轉勢覆盤資料庫，還可隨時匯出 CSV 用 Excel 分析。',
+          low: '若從不記錄，大跌時很容易忘記自己原本定好的紀律。',
+          current: makeStatusObj('green', `已保存 ${state.logs.length} 筆`, state.logs.length > 0 ? `你已累積 ${state.logs.length} 筆決策快照，持續保持良好覆盤習慣！` : '目前尚未建立快照，隨時可以記下第一筆觀察筆記。')
+        };
+      }
+
+      // 8 Core Indicators Tooltips
+      const indMap = {
+        ind_tltVol: () => {
+          const v = c.tltVol;
+          const lv = a.details.tltVol.level;
+          return {
+            title: 'TLT 20日年化波動率',
+            badge: '權重 20 分',
+            plain: '把美國長債 ETF（TLT）當成「債市地震儀」。正常情況下美債應該像老烏龜一樣穩，如果連最穩的美債都開始暴漲暴跌，代表大機構資金鏈正在出事。',
+            high: '超過 18% 代表債市劇烈晃動，機構會被迫縮小風險部位（砍股票補保證金），美股很容易跟著震盪急殺。',
+            low: '低於 14% 代表債市風平浪靜，市場定價基礎穩固，有利美股穩步上行。',
+            current: makeStatusObj(lv, `${formatNumber(v, 2)}%`, lv === 'red' ? '債市波動劇烈（紅燈），去槓桿警報響起！' : lv === 'yellow' ? '債市開始有點顛簸（黃燈），須留意是否繼續擴大。' : '債市波動溫和（綠燈），大環境相當平穩。')
+          };
+        },
+        ind_hygIef: () => {
+          const v = c.hygIef;
+          const lv = a.details.hygIef.level;
+          return {
+            title: 'HYG/IEF 20日變動%',
+            badge: '權重 20 分',
+            plain: '比較「體質較差公司的債券（HYG）」和「最安全的美國國債（IEF）」誰跑贏。這是聰明錢的逃生訊號：大資金擔心經濟出事時，會先拋售垃圾債、躲進國債。',
+            high: '數值大於 -0.5% 甚至為正數，代表資金敢買高收益債，市場不怕企業倒閉，風險胃納健康。',
+            low: '跌破 -2.0% 代表聰明錢正加速撤離高風險企業債，往往是股市大幅回調的前兆。',
+            current: makeStatusObj(lv, `${v > 0 ? '+' : ''}${formatNumber(v, 2)}%`, lv === 'red' ? '信用市場明顯避險撤資（紅燈），高度警戒！' : lv === 'yellow' ? '高收益債略為轉弱（黃燈），資金趨於謹慎。' : '信用環境穩健（綠燈），暫無企業違約恐慌。')
+          };
+        },
+        ind_stablecoin: () => {
+          const v = c.stablecoin;
+          const lv = a.details.stablecoin.level;
+          return {
+            title: '全球穩定幣總市值',
+            badge: '權重 15 分',
+            plain: '穩定幣（如 USDT、USDC）就像賭場裡的「籌碼總量」。它代表全球投資人換成數位美元、隨時準備買入高風險資產的「場外彈藥庫」。',
+            high: '高於 2,900 億美元代表場外熱錢充沛，資金願意留在高風險市場裡找機會。',
+            low: '跌破 2,750 億美元代表資金正在把籌碼換回銀行現金撤離，市場活水正在流失。',
+            current: makeStatusObj(lv, `${formatNumber(v, 1)} 億美元`, lv === 'red' ? '場外穩定幣活水明顯收縮（紅燈），風險資金撤退中。' : lv === 'yellow' ? '穩定幣規模處於中性觀察區（黃燈），增量資金放緩。' : '場外彈藥庫充裕（綠燈），流動性支撐良好。')
+          };
+        },
+        ind_usdjpy: () => {
+          const v = c.usdjpy;
+          const chg = c.usdjpy5d;
+          const lv = a.details.usdjpy.level;
+          return {
+            title: 'USD/JPY 匯率與 5日漲跌幅',
+            badge: '權重 15 分',
+            plain: '全球對沖基金很喜歡借便宜的日圓去買美股（套息交易）。如果日圓突然暴力升值（USD/JPY 急跌），這些基金就會被迫緊急賣掉美股來還日圓債，引發連鎖踩踏。',
+            high: '超過 158 代表日圓太弱，隨時引來日本央行進場干預（黃燈警戒）；維持在 154–158 最和平。',
+            low: '跌破 153.5 或 5 天內急跌 3% 以上，代表日圓套息交易正在「集體爆倉平倉」（紅燈）。',
+            current: makeStatusObj(lv, `${formatNumber(v, 2)}（5日 ${chg > 0 ? '+' : ''}${formatNumber(chg, 2)}%）`, lv === 'red' ? '觸發日圓套息平倉紅燈！提防全球風險資產同步急殺。' : lv === 'yellow' ? '匯率處於敏感邊緣或央行干預警戒區（黃燈）。' : '匯率與 5 日波幅平穩（綠燈），套息交易暫無爆倉風險。')
+          };
+        },
+        ind_iefDev: () => {
+          const v = c.iefDev;
+          const lv = a.details.iefDev.level;
+          return {
+            title: 'IEF 20日均線乖離%',
+            badge: '權重 15 分',
+            plain: 'IEF 是美國 10 年期國債價格，它跟美債殖利率（利率）方向相反。如果 IEF 跌得遠低於 20 日均線，代表利率正在急飆，會像地心引力一樣把科技股估值往下壓。',
+            high: '高於 -0.5% 代表債價穩住、利率沒有暴衝，科技股與成長股的估值壓力小。',
+            low: '跌破 -1.5% 代表債價急殺（10 年期美債利率短線飆升），對高估值美股殺傷力極大。',
+            current: makeStatusObj(lv, `${v > 0 ? '+' : ''}${formatNumber(v, 2)}%`, lv === 'red' ? '美債價格急跌、利率壓力沉重（紅燈），科技股承壓！' : lv === 'yellow' ? '債價略低於均線（黃燈），利率略有抬頭。' : '債價貼近或高於均線（綠燈），利率環境友善。')
+          };
+        },
+        ind_onrrp: () => {
+          const v = c.onrrp;
+          const lv = a.details.onrrp.level;
+          return {
+            title: '隔夜逆回購 ON RRP',
+            badge: '權重 8 分',
+            plain: '想像成聯準會放在門口的「備用蓄水池」。當市場缺錢時，這個水池的水會流出來救火；一旦水池見底，市場就失去了最後一道流動性緩衝墊。',
+            high: '高於 1,000 億美元代表備用緩衝水池還有餘糧，能吸收突發的資金抽水衝擊。',
+            low: '低於 100 億美元代表緩衝墊幾乎耗盡，之後任何抽水都會直接衝擊銀行準備金與股市。',
+            current: makeStatusObj(lv, `${formatNumber(v, 1)} 億美元`, lv === 'red' ? '緩衝水池幾乎見底（紅燈），市場失去流動性安全氣囊。' : lv === 'yellow' ? '緩衝水池水位偏低（黃燈），剩餘空間有限。' : '備用緩衝水池仍有餘糧（綠燈），具備一定抗衝擊能力。')
+          };
+        },
+        ind_tga: () => {
+          const v = c.tga;
+          const lv = a.details.tga.level;
+          return {
+            title: '財政部一般帳戶 TGA',
+            badge: '權重 7 分',
+            plain: '這是美國財政部在聯準會的「支票戶口」。當政府大量收稅或發債把錢存進這個戶口時，等同於從市場把錢「抽走」；反之政府花錢時，就是把水放回市場。',
+            high: '超過 9,500 億美元代表政府把大量現金鎖在國庫裡沒花出去，等於對市場抽水（紅燈）。',
+            low: '低於 7,500 億美元代表資金多數留在民間與金融市場裡流通，對股市較友善（綠燈）。',
+            current: makeStatusObj(lv, `${formatNumber(v, 1)} 億美元`, lv === 'red' ? '國庫現金水位過高（紅燈），財政抽水效應明顯。' : lv === 'yellow' ? '國庫水位中等偏高（黃燈），留意發債抽水節奏。' : '國庫水位健康（綠燈），未對市場造成抽水壓力。')
+          };
+        },
+        ind_btc: () => {
+          const v = c.btc;
+          const lv = a.details.btc.level;
+          return {
+            title: 'BTC 現價 (USD)',
+            badge: '輔助參考 0 分',
+            plain: '比特幣 24 小時交易、對全球美元流動性最敏感，是機構「膽量與風險胃納」的即時溫度計（本項僅作輔助觀察，不計入 100 分總分）。',
+            high: '站穩 $68,000 以上代表全球高風險資金意願高昂，市場偏向樂觀進取。',
+            low: '跌破 $58,000 代表連最激進的投機資金都在撤退避險，須防範恐慌情緒蔓延至美股。',
+            current: makeStatusObj(lv, `$${formatNumber(v, 0)}`, lv === 'red' ? 'BTC 跌破關鍵防線（紅燈），機構風險胃納明顯收縮。' : lv === 'yellow' ? 'BTC 處於震盪整理區（黃燈），市場觀望氣氛濃。' : 'BTC 維持強勢高位（綠燈），市場風險偏好良好。')
+          };
+        },
+      };
+
+      return indMap[key] ? indMap[key]() : null;
+    }
+
+    const tooltipEl = document.getElementById('global-tooltip');
+    let activeTooltipTrigger = null;
+
+    function showTooltipFor(triggerEl, clientX, clientY) {
+      const key = triggerEl.dataset.tooltip;
+      const data = getTooltipContent(key);
+      if (!data) return;
+
+      document.getElementById('tt-title').textContent = data.title;
+      document.getElementById('tt-badge').textContent = data.badge;
+      document.getElementById('tt-plain').textContent = data.plain;
+      document.getElementById('tt-high').textContent = data.high;
+      document.getElementById('tt-low').textContent = data.low;
+      document.getElementById('tt-current-val').textContent = data.current.valText;
+      document.getElementById('tt-current-msg').textContent = data.current.msg;
+
+      const curBox = document.getElementById('tt-current-box');
+      const curStyles = {
+        green:  'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200',
+        yellow: 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-200',
+        red:    'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-900 dark:text-rose-200',
+      };
+      curBox.className = `rounded-xl p-2.5 border transition-colors ${curStyles[data.current.level] || curStyles.green}`;
+
+      tooltipEl.classList.remove('hidden');
+
+      // Smart viewport overflow prevention
+      const rect = tooltipEl.getBoundingClientRect();
+      const pad = 12;
+      let left = clientX + 14;
+      let top = clientY + 14;
+
+      if (left + rect.width + pad > window.innerWidth) {
+        left = Math.max(pad, clientX - rect.width - 14);
+      }
+      if (top + rect.height + pad > window.innerHeight) {
+        top = Math.max(pad, window.innerHeight - rect.height - pad);
+      }
+      tooltipEl.style.left = `${left}px`;
+      tooltipEl.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      tooltipEl.classList.add('hidden');
+      activeTooltipTrigger = null;
+    }
+
+    /* =====================================================================
+       15. THEME TOGGLE & EVENT WIRING
+       ===================================================================== */
+    function updateThemeToggleLabel() {
+      const isDark = document.documentElement.classList.contains('dark');
+      document.getElementById('theme-toggle-label').textContent = isDark ? '淺色模式' : '深色模式';
+    }
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      const nowDark = html.classList.toggle('dark');
+      try {
+        localStorage.setItem(STORAGE_KEYS.THEME, nowDark ? 'dark' : 'light');
+      } catch (e) {}
+      updateThemeToggleLabel();
+      // Sync SVG gauge & Chart.js immediately
+      renderGaugeAndSummary(getLiveAnalytics());
+      renderHistoryChart();
+    }
+
+    function initEventListeners() {
+      // Theme toggle
+      document.getElementById('btn-theme-toggle').addEventListener('click', toggleTheme);
+
+      // Twelve Data API Key input + persistence
+      const tdInput = document.getElementById('input-td-key');
+      try {
+        const savedKey = localStorage.getItem(STORAGE_KEYS.TD_KEY);
+        if (savedKey) tdInput.value = savedKey;
+      } catch (e) {}
+
+      tdInput.addEventListener('input', (e) => {
+        try {
+          localStorage.setItem(STORAGE_KEYS.TD_KEY, e.target.value.trim());
+        } catch (err) {}
+      });
+
+      // Eye toggle for API Key visibility
+      document.getElementById('btn-toggle-key-vis').addEventListener('click', () => {
+        const isPwd = tdInput.type === 'password';
+        tdInput.type = isPwd ? 'text' : 'password';
+        document.getElementById('eye-open').classList.toggle('hidden', isPwd);
+        document.getElementById('eye-closed').classList.toggle('hidden', !isPwd);
+      });
+
+      // Force Refresh API button with 15s cooldown lock
+      document.getElementById('btn-force-refresh').addEventListener('click', () => {
+        if (state.cooldownRemaining > 0) return;
+        startRefreshCooldown();
+        loadAllData(true);
+      });
+
+      // Reset override button
+      document.getElementById('btn-reset-override').addEventListener('click', () => {
+        applyScenario('restore');
+      });
+
+      // Chart metric select & range buttons
+      document.getElementById('chart-metric-select').addEventListener('change', (e) => {
+        state.chartMetric = e.target.value;
+        renderHistoryChart();
+      });
+
+      document.querySelectorAll('.chart-range-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.chartRange = parseInt(btn.dataset.range, 10);
+          renderHistoryChart();
+        });
+      });
+
+      // Scenario simulation buttons
+      document.querySelectorAll('.sim-btn').forEach(btn => {
+        btn.addEventListener('click', () => applyScenario(btn.dataset.sim));
+      });
+
+      // Decision Log buttons
+      document.getElementById('btn-save-snapshot').addEventListener('click', addLogSnapshot);
+      document.getElementById('input-log-note').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') addLogSnapshot();
+      });
+      document.getElementById('btn-export-csv').addEventListener('click', exportLogsCSV);
+      document.getElementById('btn-clear-logs').addEventListener('click', () => {
+        if (!state.logs.length) {
+          showToast('目前日誌已經是空的。', 'info');
+          return;
+        }
+        openConfirmModal(
+          '確定要清空所有操作日誌嗎？',
+          `這將會永久刪除本地儲存的 ${state.logs.length} 筆操作快照，刪除後無法復原。建議先匯出 CSV 備份。`,
+          () => {
+            state.logs = [];
+            saveLogs();
+            renderLogsTable();
+            showToast('已清空所有操作日誌。', 'info');
+          }
+        );
+      });
+
+      // Modal events
+      document.getElementById('modal-cancel-btn').addEventListener('click', closeConfirmModal);
+      document.getElementById('modal-confirm-btn').addEventListener('click', () => {
+        if (typeof state.modalConfirmCallback === 'function') {
+          state.modalConfirmCallback();
+        }
+        closeConfirmModal();
+      });
+      document.getElementById('confirm-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'confirm-modal') closeConfirmModal();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeConfirmModal();
+          hideTooltip();
+        }
+      });
+
+      // Global delegated Tooltip events (Desktop hover + Mobile tap)
+      document.addEventListener('mouseover', (e) => {
+        const trigger = e.target.closest('.tt-trigger');
+        if (trigger) {
+          activeTooltipTrigger = trigger;
+          showTooltipFor(trigger, e.clientX, e.clientY);
+        }
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (activeTooltipTrigger && !tooltipEl.classList.contains('hidden')) {
+          const stillInside = e.target.closest('.tt-trigger') === activeTooltipTrigger;
+          if (stillInside) {
+            showTooltipFor(activeTooltipTrigger, e.clientX, e.clientY);
+          }
+        }
+      });
+
+      document.addEventListener('mouseout', (e) => {
+        const trigger = e.target.closest('.tt-trigger');
+        if (trigger && trigger === activeTooltipTrigger) {
+          hideTooltip();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        const trigger = e.target.closest('.tt-trigger');
+        if (trigger) {
+          e.stopPropagation();
+          const rect = trigger.getBoundingClientRect();
+          if (activeTooltipTrigger === trigger && !tooltipEl.classList.contains('hidden')) {
+            hideTooltip();
+          } else {
+            activeTooltipTrigger = trigger;
+            showTooltipFor(trigger, rect.left + rect.width / 2, rect.bottom);
+          }
+        } else if (!tooltipEl.classList.contains('hidden')) {
+          hideTooltip();
+        }
+      });
+
+      // Periodically update cache countdown pill
+      setInterval(updateCachePillUI, 30000);
+    }
+
+    /* =====================================================================
+       16. BOOTSTRAP APPLICATION
+       ===================================================================== */
+    document.addEventListener('DOMContentLoaded', () => {
+      updateThemeToggleLabel();
+      loadLogs();
+      initEventListeners();
+      loadAllData(false);
+    });
+  </script>
+</body>
+</html>
